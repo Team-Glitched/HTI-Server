@@ -1,0 +1,62 @@
+{
+  "checkpoint": "/Users/yangjeong-woo/Documents/Codex/2026-09-25/new-chat/outputs/hti-midi-service/artifacts/checkpoints/humtrans-mir-qbsh-low-v6/vocal-v4-ensemble.pt",
+  "index": "/Users/yangjeong-woo/Documents/Codex/2026-09-25/new-chat/outputs/hti-midi-service/data/training/cache/humtrans-max-v4/index.jsonl",
+  "split": "test",
+  "decoder": {
+    "pitchSmoothingFrames": 3,
+    "voicingSmoothingFrames": 3,
+    "voicingThreshold": 0.4,
+    "voicingOffThreshold": 0.4,
+    "periodicityThreshold": 0.0,
+    "periodicityBypassThreshold": 1.01,
+    "rmsDbMargin": 0.0,
+    "noiseFloorPercentile": 20.0,
+    "minVoicedFrames": 1
+  },
+  "metrics": {
+    "all": {
+      "rawPitchAccuracy": 0.5008164904296614,
+      "rawChromaAccuracy": 0.6256993709008165,
+      "voicingPrecision": 0.9236762831653342,
+      "voicingRecall": 0.8536742069334761,
+      "voicingF1": 0.8872967069658733,
+      "overallAccuracy": 0.633043658183323,
+      "falsePositiveRate": 0.12765854367520954,
+      "falsePositiveFramesPerMinute": 234.889215271301,
+      "falseActivationRunsPerMinute": 56.07032880669766,
+      "octaveErrorRate": 0.12488288047115513,
+      "recordings": 50
+    },
+    "female": {
+      "rawPitchAccuracy": 0.7147769605501958,
+      "rawChromaAccuracy": 0.7171172031712676,
+      "voicingPrecision": 0.9122150068730152,
+      "voicingRecall": 0.919142229439297,
+      "voicingF1": 0.9156655168312122,
+      "overallAccuracy": 0.7435258637645054,
+      "falsePositiveRate": 0.193561872909699,
+      "falsePositiveFramesPerMinute": 313.8486486694202,
+      "falseActivationRunsPerMinute": 69.48053237281981,
+      "octaveErrorRate": 0.0023402426210717355,
+      "recordings": 25
+    },
+    "male": {
+      "rawPitchAccuracy": 0.22793445818359018,
+      "rawChromaAccuracy": 0.5091064140829628,
+      "voicingPrecision": 0.9416846652267818,
+      "voicingRecall": 0.7701772552841567,
+      "voicingF1": 0.8473394987267123,
+      "overallAccuracy": 0.510440160058203,
+      "falsePositiveRate": 0.07071254402600921,
+      "falsePositiveFramesPerMinute": 147.26014496163293,
+      "falseActivationRunsPerMinute": 41.18770338007358,
+      "octaveErrorRate": 0.2811719558993726,
+      "recordings": 25
+    }
+  },
+  "speed": {
+    "audioSeconds": 673.0832653061225,
+    "modelSeconds": 8.242530125047779,
+    "periodicitySeconds": 5.8954975409578765
+  }
+}

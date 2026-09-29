@@ -1,0 +1,62 @@
+{
+  "checkpoint": "/Users/yangjeong-woo/Documents/Codex/2026-09-25/new-chat/outputs/hti-midi-service/artifacts/checkpoints/humtrans-mir-mtg-distilled-v7-holdout/vocal-v4-ensemble.pt",
+  "index": "/Users/yangjeong-woo/Documents/Codex/2026-09-25/new-chat/outputs/hti-midi-service/data/training/cache/humtrans-max-v4/index.jsonl",
+  "split": "test",
+  "decoder": {
+    "pitchSmoothingFrames": 3,
+    "voicingSmoothingFrames": 3,
+    "voicingThreshold": 0.4,
+    "voicingOffThreshold": 0.4,
+    "periodicityThreshold": 0.0,
+    "periodicityBypassThreshold": 1.01,
+    "rmsDbMargin": 0.0,
+    "noiseFloorPercentile": 20.0,
+    "minVoicedFrames": 1
+  },
+  "metrics": {
+    "all": {
+      "rawPitchAccuracy": 0.5416410119127292,
+      "rawChromaAccuracy": 0.6352295542765359,
+      "voicingPrecision": 0.9236762831653342,
+      "voicingRecall": 0.8536742069334761,
+      "voicingF1": 0.8872967069658733,
+      "overallAccuracy": 0.6593385750741431,
+      "falsePositiveRate": 0.12765854367520954,
+      "falsePositiveFramesPerMinute": 234.889215271301,
+      "falseActivationRunsPerMinute": 56.07032880669766,
+      "octaveErrorRate": 0.09358854236380672,
+      "recordings": 50
+    },
+    "female": {
+      "rawPitchAccuracy": 0.719218645524883,
+      "rawChromaAccuracy": 0.719409685738848,
+      "voicingPrecision": 0.9122150068730152,
+      "voicingRecall": 0.919142229439297,
+      "voicingF1": 0.9156655168312122,
+      "overallAccuracy": 0.746574444371599,
+      "falsePositiveRate": 0.193561872909699,
+      "falsePositiveFramesPerMinute": 313.8486486694202,
+      "falseActivationRunsPerMinute": 69.48053237281981,
+      "octaveErrorRate": 0.00019104021396503963,
+      "recordings": 25
+    },
+    "male": {
+      "rawPitchAccuracy": 0.31516111347992937,
+      "rawChromaAccuracy": 0.5278674544679296,
+      "voicingPrecision": 0.9416846652267818,
+      "voicingRecall": 0.7701772552841567,
+      "voicingF1": 0.8473394987267123,
+      "overallAccuracy": 0.562531829756275,
+      "falsePositiveRate": 0.07071254402600921,
+      "falsePositiveFramesPerMinute": 147.26014496163293,
+      "falseActivationRunsPerMinute": 41.18770338007358,
+      "octaveErrorRate": 0.21270634098800023,
+      "recordings": 25
+    }
+  },
+  "speed": {
+    "audioSeconds": 673.0832653061225,
+    "modelSeconds": 7.532617126067635,
+    "periodicitySeconds": 5.982828118998441
+  }
+}

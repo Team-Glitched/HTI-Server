@@ -1,0 +1,49 @@
+{
+  "method": "neural-onset-voicing-plus-yin-pitch",
+  "calibrationSplit": "validation",
+  "parameters": {
+    "yinConfidenceThreshold": 0.8,
+    "octaveCorrection": true,
+    "neuralOctaveConfidence": 0.5,
+    "fusionMode": "noteMedian"
+  },
+  "validationHybrid": {
+    "voicingPrecision": 0.9069248367836616,
+    "voicingRecall": 0.880062811349361,
+    "voicingF1": 0.8932919288796065,
+    "rawPitchAccuracy": 0.4206735975741824,
+    "pitchAccuracyOnVoiced": 0.47800406078877744,
+    "onsetPrecision": 0.6652719665271967,
+    "onsetRecall": 0.75,
+    "onsetF1": 0.70509977827051,
+    "yinSelectedFrames": 35817.0,
+    "yinSelectionRate": 0.6177474991376337
+  },
+  "test": {
+    "neural": {
+      "voicingPrecision": 0.9116829124413607,
+      "voicingRecall": 0.8688261276937491,
+      "voicingF1": 0.8897387394796721,
+      "rawPitchAccuracy": 0.46210681301030654,
+      "pitchAccuracyOnVoiced": 0.5318749037128332,
+      "onsetPrecision": 0.6195718654434251,
+      "onsetRecall": 0.8149637972646823,
+      "onsetF1": 0.703961084086171,
+      "yinSelectedFrames": 0.0,
+      "yinSelectionRate": 0.0
+    },
+    "hybrid": {
+      "voicingPrecision": 0.9116829124413607,
+      "voicingRecall": 0.8688261276937491,
+      "voicingF1": 0.8897387394796721,
+      "rawPitchAccuracy": 0.4554678088609289,
+      "pitchAccuracyOnVoiced": 0.5242335541519026,
+      "onsetPrecision": 0.6195718654434251,
+      "onsetRecall": 0.8149637972646823,
+      "onsetF1": 0.703961084086171,
+      "yinSelectedFrames": 35554.0,
+      "yinSelectionRate": 0.6130422787778468
+    }
+  },
+  "rawPitchAccuracyAbsoluteGain": -0.006639004149377625
+}

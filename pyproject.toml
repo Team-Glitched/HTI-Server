@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hti-midi-service"
+version = "0.1.0"
+description = "Standalone humming-to-MIDI JSON service for adlips"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115,<1.0",
+  "uvicorn[standard]>=0.30,<1.0",
+  "python-multipart>=0.0.9,<1.0",
+  "numpy>=1.26,<3.0",
+  "scipy>=1.12,<2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "httpx>=0.27,<1.0",
+  "httpx2>=2.0,<3.0",
+]
+train = [
+  "torch>=2.2,<3.0",
+]
+data = [
+  "mido>=1.3,<2.0",
+  "remotezip>=0.12,<1.0",
+  "requests>=2.31,<3.0",
+]
+benchmark = [
+  "tensorflow>=2.21,<3.0",
+  "resampy>=0.4,<1.0",
+  "omegaconf>=2.3,<3.0",
+  "torchaudio>=2.0,<3.0",
+  "torchfcpe>=0.0.4,<1.0",
+  "librosa>=0.10,<2.0",
+  "mir_eval>=0.8,<1.0",
+  "matplotlib>=3.9,<4.0",
+]
+
+[project.scripts]
+hti-train = "training.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["app*", "training*", "third_party*"]
+
+[tool.setuptools.package-data]
+"third_party.crepe" = ["model-tiny.h5", "LICENSE", "UPSTREAM_README.md"]
+"third_party.pesto" = ["weights/*.ckpt", "LICENSE.md", "UPSTREAM_README.md"]
+"third_party.rmvpe" = ["LICENSE", "RVC_LICENSE", "UPSTREAM_README.md"]

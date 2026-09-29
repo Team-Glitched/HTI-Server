@@ -1,0 +1,120 @@
+{
+  "experiment": "humtrans-expanded-v4-400",
+  "status": "completed-research-baseline-not-production",
+  "dataset": {
+    "name": "HumTrans",
+    "source": "https://huggingface.co/datasets/dadinghh2/HumTrans",
+    "license": "CC-BY-NC-4.0",
+    "commercialUseAllowed": false,
+    "items": 400,
+    "addedItems": 160,
+    "previousItemsPreserved": 240,
+    "durationSeconds": 5335.10984126985,
+    "durationMinutes": 88.92,
+    "notes": 9988,
+    "pitchRange": [35, 85],
+    "timingLabels": "heuristic-filtered-corrected",
+    "splits": {
+      "train": {"items": 300, "performers": ["F01", "F02", "F03", "M01", "M02", "M03"]},
+      "validation": {"items": 50, "performers": ["F04", "M04"]},
+      "test": {"items": 50, "performers": ["F05", "M05"]}
+    }
+  },
+  "training": {
+    "epochs": 30,
+    "bestEpoch": 21,
+    "device": "cpu",
+    "seed": 20260927,
+    "config": "configs/vocal_humtrans_pilot.json",
+    "voicingThresholdAfterCalibration": 0.3,
+    "onsetThresholdAfterCalibration": 0.9
+  },
+  "validationAfterCalibration": {
+    "voicingPrecision": 0.9089397909446933,
+    "voicingRecall": 0.8734297162659735,
+    "voicingF1": 0.8908310207237433,
+    "rawPitchAccuracy": 0.40816547541693743,
+    "pitchAccuracyOnVoiced": 0.4673134744738229,
+    "onsetPrecision": 0.6643356643356644,
+    "onsetRecall": 0.7468553459119497,
+    "onsetF1": 0.7031828275351591,
+    "loss": 3.3045633470310882
+  },
+  "test400ModelOn50Items": {
+    "voicingPrecision": 0.9134362912561055,
+    "voicingRecall": 0.8660955695355375,
+    "voicingF1": 0.889136229972243,
+    "rawPitchAccuracy": 0.46044706197296215,
+    "pitchAccuracyOnVoiced": 0.5316353970265508,
+    "onsetPrecision": 0.618960244648318,
+    "onsetRecall": 0.8141592920353983,
+    "onsetF1": 0.7032661570535095,
+    "loss": 2.8870210822890785
+  },
+  "sameTestSetComparisons": {
+    "expanded50ItemTest": {
+      "model240Items": {
+        "rawPitchAccuracy": 0.4326596171864543,
+        "voicingF1": 0.8658546948024359,
+        "onsetF1": 0.6814070351758795
+      },
+      "model400Items": {
+        "rawPitchAccuracy": 0.46044706197296215,
+        "voicingF1": 0.889136229972243,
+        "onsetF1": 0.7032661570535095
+      },
+      "absoluteGains": {
+        "rawPitchAccuracy": 0.02778744478650784,
+        "voicingF1": 0.023281535169807134,
+        "onsetF1": 0.02185912187763
+      }
+    },
+    "original30ItemTest": {
+      "model240Items": {
+        "rawPitchAccuracy": 0.48153344799493075,
+        "voicingF1": 0.8876582652940481,
+        "onsetF1": 0.703867403314917
+      },
+      "model400Items": {
+        "rawPitchAccuracy": 0.5145740925138047,
+        "voicingF1": 0.9130215728484404,
+        "onsetF1": 0.7236467236467237
+      },
+      "absoluteGains": {
+        "rawPitchAccuracy": 0.03304064451887395,
+        "voicingF1": 0.02536330755439231,
+        "onsetF1": 0.019779320331806627
+      }
+    }
+  },
+  "yinHybridComparison": {
+    "evaluation": "same unpadded inference path for both variants",
+    "parametersSelectedOnValidation": {
+      "yinConfidenceThreshold": 0.8,
+      "fusionMode": "noteMedian",
+      "octaveCorrection": true,
+      "neuralOctaveConfidence": 0.5
+    },
+    "neuralRawPitchAccuracy": 0.46210681301030654,
+    "hybridRawPitchAccuracy": 0.4554678088609289,
+    "absoluteGain": -0.006639004149377625,
+    "conclusion": "Do not enable this YIN fusion as the default; it slightly reduces pitch accuracy."
+  },
+  "artifacts": {
+    "checkpoint": {
+      "path": "artifacts/checkpoints/humtrans-expanded-v4-400/vocal-v1-calibrated.pt",
+      "sha256": "96b3be05127490297493b49215862ad8b1f7add29d37bc666afd48bc4699cc0a"
+    },
+    "exportedModel": {
+      "path": "artifacts/exports/humtrans-expanded-v4-400/vocal-v1.pt2",
+      "sha256": "f5eb89d72eca2f3ca232dbe32ff23275a5d1f1946b7459a44ac3c47702a2fb10"
+    },
+    "hybridDetails": "artifacts/reports/humtrans-expanded-v4-400-hybrid.json"
+  },
+  "limitations": [
+    "This checkpoint is restricted to non-commercial research use by the dataset license.",
+    "The 88.92-minute subset is still too small for production-quality generalization.",
+    "Frame metrics do not replace note-level MIDI precision, recall, and F1 evaluation.",
+    "The neural checkpoint has not yet been connected to the live FastAPI inference path."
+  ]
+}

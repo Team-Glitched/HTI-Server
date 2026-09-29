@@ -1,0 +1,51 @@
+{
+  "experiment": "humtrans-max-v3-target70",
+  "status": "target-not-yet-achieved",
+  "targetOverallAccuracy": 0.70,
+  "selectionPolicy": "all parameters selected on the fixed validation split; the fixed test split is used once for reporting",
+  "dataset": {
+    "trainingItems": 7541,
+    "validationItems": 50,
+    "testItems": 50,
+    "testPerformers": ["F05", "M05"]
+  },
+  "retainedModel": {
+    "checkpoint": "artifacts/checkpoints/humtrans-max-v3/vocal-v3-utility-refiner.pt",
+    "sha256": "4bf4490029cc07e37f56b1bcea419e3d24221cd93dabf57609e6c5dbf82e4ecf",
+    "method": "v3 acoustic model plus YIN-periodicity/energy/pitch-confidence utility refiner",
+    "refinerObjective": "distinguish exact-pitch voiced frames from unvoiced frames; ignore voiced frames whose pitch candidate is already incorrect",
+    "validation": {
+      "overallAccuracy": 0.7906864436012419,
+      "voicingF1": 0.9199577104773632,
+      "falsePositiveRate": 0.16232655388709372
+    },
+    "test": {
+      "rawPitchAccuracy": 0.5586668451345201,
+      "rawChromaAccuracy": 0.655548119394994,
+      "voicingPrecision": 0.911644804348429,
+      "voicingRecall": 0.880016062106813,
+      "voicingF1": 0.8955512572533849,
+      "overallAccuracy": 0.6608041933926477,
+      "falsePositiveRate": 0.1543529867738966,
+      "processingXRealTimeMpsIncludingPeriodicity": 64.52293859202086
+    },
+    "absoluteOverallGainFromPreviousDefault": 0.0796089385474859,
+    "remainingToTarget": 0.0391958066073522
+  },
+  "rejectedExperiments": {
+    "expandedStaticAndAdaptiveDecoder": "best test overall accuracy 65.92%; below the retained model",
+    "ordinaryVoicingRefiner": "best test overall accuracy 65.98%; below the utility objective",
+    "voicingHeadOnlyFineTune": "test overall accuracy 62.94%",
+    "topTwoPitchReranker": "validation-overfit; test pitch accuracy 59.58%",
+    "yinOctaveCorrection": "test pitch accuracy rose only to 60.92%",
+    "crepeTeacherFusion": "validation-selected rule reduced test pitch accuracy to 60.38%",
+    "fcpeTeacherReplacement": "validation-selected rule produced 49.93% test pitch accuracy"
+  },
+  "diagnosis": {
+    "femaleTestPitchAccuracy": 0.7705129429744961,
+    "maleTestPitchAccuracy": 0.3863677894865079,
+    "testTop2PitchCandidateRecall": 0.7523758532994245,
+    "primaryRemainingFailure": "male-vocal octave selection and validation-to-test performer shift"
+  },
+  "nextRequiredPhase": "retrain the acoustic model with a factorized pitch-class/octave head and performer-disjoint validation, then recalibrate the utility refiner"
+}

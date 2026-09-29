@@ -1,0 +1,105 @@
+{
+  "experiment": "mir-qbsh-male-humming-v6",
+  "objective": "Improve male and low-register real humming pitch recognition without sacrificing the fixed HumTrans test set.",
+  "status": "specialist-improved-but-production-rejected",
+  "deployed": false,
+  "decision": "Keep humtrans-max-v4-factorized as the production default. The MIR-QBSH specialists substantially improved their speaker-disjoint real-humming holdouts, but all candidates reduced the fixed HumTrans male and overall metrics.",
+  "selectionPolicy": "MIR-QBSH speakers were split before training. The original HumTrans validation split controlled checkpoint and routing choices; the fixed HumTrans test split was used only for final comparison and never to choose hyperparameters.",
+  "source": {
+    "dataset": "MIR-QBSH",
+    "recordings": 4431,
+    "repositoryRevision": "1e9ce7f414619a9d2db5bf2892a809cf28fc8bc0",
+    "archiveSha256": "5eb978b61beac608bc2300a8bd32e1035229cffae68250d82bb41b94447ef181",
+    "labels": "manual 32 ms performed-F0 pitch vectors",
+    "privacy": "Only opaque year/person identifiers were retained; subject names were not copied."
+  },
+  "labelAudit": {
+    "sampledRecordings": 24,
+    "highConfidenceYinFrames": 10714,
+    "exactMidiAgreement": 0.7623669964532388,
+    "chromaAgreement": 0.8095949225312675,
+    "octaveDisagreementRate": 0.04722792607802875,
+    "conclusion": "The source labels are acoustically consistent; negative transfer came primarily from domain and range mismatch, not corrupt labels."
+  },
+  "productionBaseline": {
+    "checkpoint": "artifacts/checkpoints/humtrans-max-v4-factorized/vocal-v4-final.pt",
+    "fixedTest": {
+      "pitchAccuracy": 0.557997590683978,
+      "chromaAccuracy": 0.6477312274126623,
+      "voicingF1": 0.8937624373842037,
+      "overallAccuracy": 0.664476860473136,
+      "silenceFalsePositiveRate": 0.14282253766774866,
+      "malePitchAccuracy": 0.3408052628373028,
+      "maleOverallAccuracy": 0.572608221171335,
+      "maleOctaveErrorRate": 0.2005238472315283
+    }
+  },
+  "experiments": {
+    "veryLowAggressive": {
+      "selection": "recording median MIDI 36-55, lower decile <=55",
+      "trainExamples": 2359,
+      "holdoutExamples": 612,
+      "trainPerformers": 120,
+      "holdoutPerformers": 29,
+      "holdoutPitchBefore": 0.22765845791521605,
+      "holdoutPitchAfter": 0.4995072189227934,
+      "fixedMalePitchAfter": 0.22793445818359018,
+      "fixedMaleOctaveErrorAfter": 0.2811719558993726,
+      "decision": "rejected: strong in-domain gain but severe fixed-test negative transfer"
+    },
+    "veryLowConservative": {
+      "selection": "same very-low set with samplingWeight 0.10 and one head-only epoch",
+      "holdoutPitchBefore": 0.22765845791521605,
+      "holdoutPitchAfter": 0.3774639053860332,
+      "fixedMalePitchAfter": 0.3107754157275994,
+      "fixedMaleOctaveErrorAfter": 0.21374185295730036,
+      "decision": "rejected: negative transfer remained"
+    },
+    "maleRangeMatched": {
+      "selection": "recording median MIDI 56-65, lower decile <=62",
+      "trainExamples": 967,
+      "holdoutExamples": 206,
+      "trainPerformers": 82,
+      "holdoutPerformers": 18,
+      "samplingWeight": 0.2,
+      "trainableModules": "pitch_head,chroma_head,octave_head",
+      "epochs": 1,
+      "validationPitchOnVoicedBefore": 0.8175564383296192,
+      "validationPitchOnVoicedAfter": 0.8174085539959725,
+      "holdoutPitchBefore": 0.2290085543973221,
+      "holdoutPitchAfter": 0.3824448889737739,
+      "checkpoint": "artifacts/checkpoints/humtrans-mir-qbsh-male-range-v6/vocal-v4-best.pt",
+      "checkpointSha256": "b6cda7fbb3e824a237e9a55d92f88ca3df8d546f2ce125cd68e1713e918666d1",
+      "fixedTestAfterStableVoicing": {
+        "pitchAccuracy": 0.5396867889171463,
+        "chromaAccuracy": 0.6349886226743408,
+        "voicingF1": 0.8872967069658733,
+        "overallAccuracy": 0.6580798675770743,
+        "silenceFalsePositiveRate": 0.12765854367520954,
+        "malePitchAccuracy": 0.31084188476508575,
+        "maleOverallAccuracy": 0.559948193520105,
+        "maleOctaveErrorRate": 0.21660438561752634
+      },
+      "decision": "preserve as a research specialist; do not deploy"
+    }
+  },
+  "routingStudy": {
+    "method": "choose the specialist only for octave-disagreeing frames when high-confidence YIN is closer to it",
+    "selectionSplit": "HumTrans validation",
+    "selectedYinThreshold": 0.7,
+    "validationPitchBefore": 0.8062865497076024,
+    "validationPitchAfter": 0.8065302144249513,
+    "fixedTestPitchBefore": 0.6082719850087003,
+    "fixedTestPitchAfter": 0.6005354035604337,
+    "fixedMalePitchBefore": 0.40129134433818603,
+    "fixedMalePitchAfter": 0.37887555582627763,
+    "decision": "rejected: validation gain did not generalize"
+  },
+  "artifacts": {
+    "preparedVeryLowIndex": "data/training/cache/mir-qbsh-low-v1/index.jsonl",
+    "preparedMaleRangeIndex": "data/training/cache/mir-qbsh-male-range-v1/index.jsonl",
+    "maleRangeEnsembleReport": "artifacts/reports/humtrans-mir-qbsh-male-range-v6-ensemble.json",
+    "maleRangeSubgroupReport": "artifacts/reports/humtrans-mir-qbsh-male-range-v6-subgroups.json"
+  },
+  "recommendedNextStep": "Use a larger target-device male humming validation set and either domain-adversarial training or teacher-preserving distillation. MIR-QBSH is valuable as a low-bandwidth specialist dataset, but direct mixed fine-tuning is not safe as the production default."
+}

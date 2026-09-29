@@ -1,0 +1,198 @@
+{
+  "benchmark": "humtrans-max-v3-voicing-gate",
+  "selection": {
+    "split": "validation",
+    "objective": "maximize overall accuracy, then voicing F1 and precision",
+    "constraints": {
+      "maximumRawPitchAccuracyDrop": 0.01,
+      "minimumVoicingRecall": 0.9
+    }
+  },
+  "baseline": {
+    "decoder": {
+      "pitchSmoothingFrames": 3,
+      "voicingSmoothingFrames": 3,
+      "voicingThreshold": 0.05,
+      "voicingOffThreshold": 0.05,
+      "periodicityThreshold": 0.0,
+      "periodicityBypassThreshold": 1.01,
+      "rmsDbMargin": 0.0,
+      "noiseFloorPercentile": 20.0,
+      "minVoicedFrames": 1
+    },
+    "validation": {
+      "rawPitchAccuracy": 0.7928849902534113,
+      "rawChromaAccuracy": 0.8118366904916613,
+      "voicingPrecision": 0.8384169161676647,
+      "voicingRecall": 0.9704353476283301,
+      "voicingF1": 0.899608473044875,
+      "overallAccuracy": 0.7489134184201449,
+      "falsePositiveRate": 0.3282645884812773,
+      "falsePositiveFramesPerMinute": 615.9928172576156,
+      "falseActivationRunsPerMinute": 183.78129652112705
+    },
+    "test": {
+      "rawPitchAccuracy": 0.5813144157408647,
+      "rawChromaAccuracy": 0.7020211484406371,
+      "voicingPrecision": 0.8074452129921876,
+      "voicingRecall": 0.9656270914201579,
+      "voicingF1": 0.8794801775003658,
+      "overallAccuracy": 0.5820056555624525,
+      "falsePositiveRate": 0.4167433748364905,
+      "falsePositiveFramesPerMinute": 766.7996317888923,
+      "falseActivationRunsPerMinute": 175.8771998976383
+    }
+  },
+  "comparisons": {
+    "thresholdOnly": {
+      "decoder": {
+        "pitchSmoothingFrames": 3,
+        "voicingSmoothingFrames": 3,
+        "voicingThreshold": 0.1,
+        "voicingOffThreshold": 0.1,
+        "periodicityThreshold": 0.0,
+        "periodicityBypassThreshold": 1.01,
+        "rmsDbMargin": 0.0,
+        "noiseFloorPercentile": 20.0,
+        "minVoicedFrames": 1
+      },
+      "validation": {
+        "rawPitchAccuracy": 0.7833820662768031,
+        "rawChromaAccuracy": 0.8016298462204895,
+        "voicingPrecision": 0.8731618101381577,
+        "voicingRecall": 0.9564923110244747,
+        "voicingF1": 0.912929441709627,
+        "overallAccuracy": 0.7734908589168679,
+        "falsePositiveRate": 0.24386998669454477,
+        "falsePositiveFramesPerMinute": 457.6252371404289,
+        "falseActivationRunsPerMinute": 150.43136692437716
+      },
+      "test": {
+        "rawPitchAccuracy": 0.5749698835497256,
+        "rawChromaAccuracy": 0.6939097845000669,
+        "voicingPrecision": 0.847868540128602,
+        "voicingRecall": 0.9530718779279882,
+        "voicingF1": 0.8973974415527128,
+        "overallAccuracy": 0.6160942133940271,
+        "falsePositiveRate": 0.30948112979022335,
+        "falsePositiveFramesPerMinute": 569.439205750691,
+        "falseActivationRunsPerMinute": 157.69222839276335
+      }
+    },
+    "temporal": {
+      "decoder": {
+        "pitchSmoothingFrames": 3,
+        "voicingSmoothingFrames": 3,
+        "voicingThreshold": 0.1,
+        "voicingOffThreshold": 0.1,
+        "periodicityThreshold": 0.0,
+        "periodicityBypassThreshold": 1.01,
+        "rmsDbMargin": 0.0,
+        "noiseFloorPercentile": 20.0,
+        "minVoicedFrames": 7
+      },
+      "validation": {
+        "rawPitchAccuracy": 0.7832196231319039,
+        "rawChromaAccuracy": 0.8014674030755902,
+        "voicingPrecision": 0.8739761957785861,
+        "voicingRecall": 0.9562486463071258,
+        "voicingF1": 0.9132632613220597,
+        "overallAccuracy": 0.774060020696792,
+        "falsePositiveRate": 0.2420167268580118,
+        "falsePositiveFramesPerMinute": 454.14757068515286,
+        "falseActivationRunsPerMinute": 149.27214477261847
+      },
+      "test": {
+        "rawPitchAccuracy": 0.574514790523357,
+        "rawChromaAccuracy": 0.6931869896934815,
+        "voicingPrecision": 0.8492813828009359,
+        "voicingRecall": 0.9522955427653594,
+        "voicingF1": 0.8978432881967668,
+        "overallAccuracy": 0.617094282364301,
+        "falsePositiveRate": 0.3058475849038322,
+        "falsePositiveFramesPerMinute": 562.753554462134,
+        "falseActivationRunsPerMinute": 155.55281998042514
+      }
+    },
+    "acoustic": {
+      "decoder": {
+        "pitchSmoothingFrames": 3,
+        "voicingSmoothingFrames": 3,
+        "voicingThreshold": 0.15,
+        "voicingOffThreshold": 0.075,
+        "periodicityThreshold": 0.85,
+        "periodicityBypassThreshold": 0.5,
+        "rmsDbMargin": 0.0,
+        "noiseFloorPercentile": 20.0,
+        "minVoicedFrames": 5
+      },
+      "validation": {
+        "rawPitchAccuracy": 0.7829488845570717,
+        "rawChromaAccuracy": 0.8014132553606238,
+        "voicingPrecision": 0.8745261280011893,
+        "voicingRecall": 0.9555717998700455,
+        "voicingF1": 0.9132544149039394,
+        "overallAccuracy": 0.7743877199034149,
+        "falsePositiveRate": 0.24063866185135907,
+        "falsePositiveFramesPerMinute": 451.56161357738347,
+        "falseActivationRunsPerMinute": 143.65437588332637
+      },
+      "test": {
+        "rawPitchAccuracy": 0.5739793869629233,
+        "rawChromaAccuracy": 0.6923303439967876,
+        "voicingPrecision": 0.8500191791331032,
+        "voicingRecall": 0.9491634319368224,
+        "voicingF1": 0.8968596253810059,
+        "overallAccuracy": 0.6177322573970618,
+        "falsePositiveRate": 0.3030860907901749,
+        "falsePositiveFramesPerMinute": 557.6724594828307,
+        "falseActivationRunsPerMinute": 142.62722748921502
+      }
+    }
+  },
+  "selected": {
+    "kind": "acoustic",
+    "decoder": {
+      "pitchSmoothingFrames": 3,
+      "voicingSmoothingFrames": 3,
+      "voicingThreshold": 0.15,
+      "voicingOffThreshold": 0.075,
+      "periodicityThreshold": 0.85,
+      "periodicityBypassThreshold": 0.5,
+      "rmsDbMargin": 0.0,
+      "noiseFloorPercentile": 20.0,
+      "minVoicedFrames": 5
+    },
+    "test": {
+      "rawPitchAccuracy": 0.5739793869629233,
+      "rawChromaAccuracy": 0.6923303439967876,
+      "voicingPrecision": 0.8500191791331032,
+      "voicingRecall": 0.9491634319368224,
+      "voicingF1": 0.8968596253810059,
+      "overallAccuracy": 0.6177322573970618,
+      "falsePositiveRate": 0.3030860907901749,
+      "falsePositiveFramesPerMinute": 557.6724594828307,
+      "falseActivationRunsPerMinute": 142.62722748921502
+    },
+    "absoluteChangesFromBaseline": {
+      "rawPitchAccuracy": -0.007335028777941455,
+      "rawChromaAccuracy": -0.00969080444384951,
+      "voicingPrecision": 0.042573966140915576,
+      "voicingRecall": -0.016463659483335502,
+      "voicingF1": 0.017379447880640164,
+      "overallAccuracy": 0.035726601834609295,
+      "falsePositiveRate": -0.11365728404631559,
+      "falsePositiveFramesPerMinute": -209.12717230606154,
+      "falseActivationRunsPerMinute": -33.249972408423275
+    }
+  },
+  "speed": {
+    "device": "mps",
+    "audioSeconds": 1345.948253968254,
+    "baselineSeconds": 17.410941544934758,
+    "baselineXRealTime": 77.30473682279528,
+    "selectedSeconds": 29.084436380886473,
+    "selectedXRealTime": 46.277267894824185,
+    "periodicitySeconds": 11.673494835951715
+  }
+}

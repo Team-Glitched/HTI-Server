@@ -1,0 +1,80 @@
+{
+  "experiment": "humtrans-mir-mtg-distilled-v7",
+  "objective": "Adapt to low-register, real microphone humming while preserving the production teacher.",
+  "status": "specialist-improved-but-production-rejected",
+  "deployed": false,
+  "decision": "Keep humtrans-max-v4-factorized as the production default. Preserve v7 as a research specialist because both held-out humming domains improved strongly, but fixed-test overall and male pitch metrics regressed.",
+  "source": {
+    "dataset": "MTG-QBH",
+    "doi": "10.5281/zenodo.1290712",
+    "recordingsAvailable": 118,
+    "recordingsAccepted": 117,
+    "trainRecordings": 92,
+    "holdoutRecordings": 25,
+    "trainHours": 0.6974544469639709,
+    "holdoutHours": 0.1751317586293777,
+    "archiveMd5": "82a4e0a09832ebd8525e66c51d5111fc",
+    "license": "internal non-commercial use only",
+    "recordingEnvironment": "basic laptop microphone, 44.1 kHz 16-bit mono, no post-processing",
+    "splitLimitation": "Recording-disjoint only. Public metadata does not include participant IDs or gender, so the split is not guaranteed speaker-disjoint and low register is not equivalent to verified male gender.",
+    "labels": "teacher/YIN consensus pseudo-labels; suitable for adaptation comparison, not independent absolute accuracy"
+  },
+  "training": {
+    "baseHumTransExamples": 7541,
+    "mirQbshTrainExamples": 967,
+    "mtgQbshTrainExamples": 92,
+    "totalTrainExamples": 8600,
+    "epochs": 1,
+    "trainableModules": "pitch_head,chroma_head,octave_head",
+    "distillationLossWeight": 2.0,
+    "distillationTemperature": 2.0,
+    "teacherCheckpoint": "artifacts/checkpoints/humtrans-max-v4-factorized/vocal-v4-final.pt",
+    "studentCheckpoint": "artifacts/checkpoints/humtrans-mir-mtg-distilled-v7-holdout/vocal-v4-best.pt",
+    "studentCheckpointSha256": "56291ac521f53eddfc2965bf48e218f2a4336dbff643270b5aeb619b7dba7b2d",
+    "validationPitchOnVoicedBefore": 0.8175564383296192,
+    "validationPitchOnVoicedAfter": 0.8175287788163866
+  },
+  "heldOutHumming": {
+    "mtgQbshPseudoLabelAgreement": {
+      "recordings": 25,
+      "pitchOnVoicedBefore": 0.43554241161446433,
+      "pitchOnVoicedAfter": 0.5527624680736658,
+      "absoluteGain": 0.11722005645920148,
+      "limitation": "Pseudo-label agreement, not independent ground truth."
+    },
+    "mirQbshSpeakerDisjointLowRegister": {
+      "pitchOnVoicedBefore": 0.29037932089323953,
+      "pitchOnVoicedAfter": 0.47295299276027325,
+      "absoluteGain": 0.18257367186703372
+    }
+  },
+  "fixedHumTransTest": {
+    "productionBaseline": {
+      "pitchAccuracy": 0.557997590683978,
+      "chromaAccuracy": 0.6477312274126623,
+      "voicingF1": 0.8937624373842037,
+      "overallAccuracy": 0.664476860473136,
+      "silenceFalsePositiveRate": 0.14282253766774866,
+      "malePitchAccuracy": 0.3408052628373028,
+      "maleOverallAccuracy": 0.572608221171335,
+      "maleOctaveErrorRate": 0.2005238472315283
+    },
+    "v7WithProductionVoicingAndDecoder": {
+      "pitchAccuracy": 0.551224735644492,
+      "chromaAccuracy": 0.6488288047115514,
+      "voicingF1": 0.8937624373842037,
+      "overallAccuracy": 0.6601144906545279,
+      "silenceFalsePositiveRate": 0.14282253766774866,
+      "malePitchAccuracy": 0.3242979837972833,
+      "maleOverallAccuracy": 0.5627500909421608,
+      "maleOctaveErrorRate": 0.22178229883657186
+    }
+  },
+  "artifacts": {
+    "preparedMtgIndex": "data/training/cache/mtg-qbsh-pseudo-v1/index.jsonl",
+    "mergedTrainIndex": "data/training/cache/humtrans-mir-mtg-distilled-v7-holdout/index.jsonl",
+    "fixedTestReport": "artifacts/reports/humtrans-mir-mtg-distilled-v7-stable-decoder-subgroups.json",
+    "ensembleStudy": "artifacts/reports/humtrans-mir-mtg-distilled-v7-ensemble.json"
+  },
+  "recommendedNextStep": "Collect consented, prompt-aligned male humming in the actual browser and microphone path with reference MIDI labels. Public laptop-microphone data alone does not identify gender and did not generalize to the fixed male HumTrans subgroup."
+}

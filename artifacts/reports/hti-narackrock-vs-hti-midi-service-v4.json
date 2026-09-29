@@ -1,0 +1,131 @@
+{
+  "comparison": "HTI-narackrock Basic Pitch versus hti-midi-service v4",
+  "protocol": {
+    "index": "/Users/yangjeong-woo/Documents/Codex/2026-09-25/new-chat/outputs/hti-midi-service/data/training/cache/humtrans-max-v4/index.jsonl",
+    "split": "fixed HumTrans test",
+    "recordings": 50,
+    "frameHopSeconds": 0.011609977324263039,
+    "basicPitchThresholds": {
+      "onset": 0.37,
+      "frame": 0.26,
+      "minimumNoteFrames": 8
+    },
+    "postprocessing": "HTI-narackrock cleanHummingNotes reproduced from commit 49a301d",
+    "limitation": "The browser WebAudio high-pass, low-pass, compressor, noise gate, and normalization stage was not reproduced in Node; inference and the note cleanup are otherwise the checked-in application path."
+  },
+  "htiNarackrockBasicPitch": {
+    "metrics": {
+      "all": {
+        "pitchAccuracy": 0.4517735242939366,
+        "chromaAccuracy": 0.6109490028108687,
+        "voicingPrecision": 0.7810598290598291,
+        "voicingRecall": 0.9173872306250836,
+        "voicingF1": 0.8437523082604947,
+        "overallAccuracy": 0.48125732809159255,
+        "oracleOverallIfAllFalsePositivesRemoved": 0.6468894406510793,
+        "silenceFalsePositiveRate": 0.4653844290489802,
+        "octaveErrorRate": 0.15917547851693215,
+        "recordings": 50
+      },
+      "female": {
+        "pitchAccuracy": 0.6696914700544465,
+        "chromaAccuracy": 0.6706466711242717,
+        "voicingPrecision": 0.7975082922093681,
+        "voicingRecall": 0.9416372146336804,
+        "voicingF1": 0.8636005256241788,
+        "overallAccuracy": 0.6091916344325706,
+        "oracleOverallIfAllFalsePositivesRemoved": 0.7732905002294631,
+        "silenceFalsePositiveRate": 0.5232023411371237,
+        "octaveErrorRate": 0.0009552010698251982,
+        "recordings": 25
+      },
+      "male": {
+        "pitchAccuracy": 0.17384418590485473,
+        "chromaAccuracy": 0.5348114759091186,
+        "voicingPrecision": 0.7598287474547069,
+        "voicingRecall": 0.8864591581896815,
+        "voicingF1": 0.8182738262580825,
+        "overallAccuracy": 0.3392870134594398,
+        "oracleOverallIfAllFalsePositivesRemoved": 0.5066205893052019,
+        "silenceFalsePositiveRate": 0.41542490743249344,
+        "octaveErrorRate": 0.36096729000426386,
+        "recordings": 25
+      }
+    },
+    "speed": {
+      "runtime": "TensorFlow.js CPU under Node; not representative of browser WebGL",
+      "audioSeconds": 673.0832653061225,
+      "inferenceSeconds": 1904.7798217069999,
+      "xRealTime": 0.3533653903908578
+    }
+  },
+  "htiMidiServiceV4": {
+    "metrics": {
+      "all": {
+        "rawPitchAccuracy": 0.557997590683978,
+        "rawChromaAccuracy": 0.6477312274126623,
+        "voicingPrecision": 0.9169811320754717,
+        "voicingRecall": 0.8716905367420693,
+        "voicingF1": 0.8937624373842037,
+        "overallAccuracy": 0.664476860473136,
+        "falsePositiveRate": 0.14282253766774866,
+        "falsePositiveFramesPerMinute": 262.7906666488787,
+        "falseActivationRunsPerMinute": 60.34914563137411,
+        "octaveErrorRate": 0.08973363672868424,
+        "recordings": 50
+      },
+      "female": {
+        "rawPitchAccuracy": 0.7282930556882223,
+        "rawChromaAccuracy": 0.7311586588976979,
+        "voicingPrecision": 0.906139699052573,
+        "voicingRecall": 0.9318464036679721,
+        "voicingF1": 0.9188132799623263,
+        "overallAccuracy": 0.7472628335409428,
+        "falsePositiveRate": 0.21122491638795987,
+        "falsePositiveFramesPerMinute": 342.48818518407035,
+        "falseActivationRunsPerMinute": 75.5812620445796,
+        "octaveErrorRate": 0.0028656032094755944,
+        "recordings": 25
+      },
+      "male": {
+        "rawPitchAccuracy": 0.3408052628373028,
+        "rawChromaAccuracy": 0.5413291100688311,
+        "voicingPrecision": 0.9336814994992131,
+        "voicingRecall": 0.7949686300785771,
+        "voicingF1": 0.8587596644184898,
+        "overallAccuracy": 0.572608221171335,
+        "falsePositiveRate": 0.08371714982389597,
+        "falsePositiveFramesPerMinute": 174.3424704718183,
+        "falseActivationRunsPerMinute": 43.44456383925569,
+        "octaveErrorRate": 0.2005238472315283,
+        "recordings": 25
+      }
+    }
+  },
+  "deltaBasicPitchMinusV4PercentagePoints": {
+    "all": {
+      "pitchAccuracy": -10.622406639004145,
+      "chromaAccuracy": -3.678222460179359,
+      "voicingF1": -5.001012912370895,
+      "overallAccuracy": -18.321953238154347,
+      "silenceFalsePositiveRate": 32.256189138123155,
+      "octaveErrorRate": 6.94418417882479
+    },
+    "female": {
+      "pitchAccuracy": -5.860158563377582,
+      "chromaAccuracy": -6.051198777342625,
+      "voicingF1": -5.521275433814754,
+      "overallAccuracy": -13.807119910837217,
+      "silenceFalsePositiveRate": 31.197742474916385,
+      "octaveErrorRate": -0.19104021396503962
+    },
+    "male": {
+      "pitchAccuracy": -16.696107693244805,
+      "chromaAccuracy": -0.6517634159712515,
+      "voicingF1": -4.048583816040729,
+      "overallAccuracy": -23.332120771189523,
+      "silenceFalsePositiveRate": 33.17077576085975,
+      "octaveErrorRate": 16.044344277273556
+    }
+  }
+}

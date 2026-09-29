@@ -1,0 +1,16 @@
+from __future__ import annotations
+
+from typing import Protocol
+
+from app.domain.models import AudioBuffer, PitchTrack
+
+
+class AudioDecoder(Protocol):
+    def decode(self, content: bytes, filename: str | None) -> AudioBuffer: ...
+
+
+class PitchExtractor(Protocol):
+    name: str
+
+    def extract(self, audio: AudioBuffer) -> PitchTrack: ...
+
