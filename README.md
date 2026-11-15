@@ -40,6 +40,101 @@ docker build -t hti-midi-service .
 docker run --rm -p 8000:8000 -v "$PWD/data:/service/data" hti-midi-service
 ```
 
+### 음향 보정 v4 연구용 가중치 사용
+
+남성 허밍의 실제 발성 음높이에 맞춰 출력층을 학습한 후보를 별도로 보존한다.
+기존 `vocal-v4-final.pt`와 서버 기본값은 교체하지 않았다.
+
+- 가중치: `artifacts/checkpoints/humtrans-acoustic-v4/vocal-v4-acoustic.pt` (1,513,225 bytes)
+- SHA-256: `bb49739ed3469cf7880a01ea8a8e5cd0d4dc2ac9dcff1e9084fca9210ec7af2e`
+- 형식: PyTorch 체크포인트. `modelState`, `config`, `sequenceDecoder`를 포함하며
+  별도 발성 보정기(`voicingRefiner`)는 사용하지 않는다.
+- 원본: `artifacts/checkpoints/humtrans-max-v4-factorized/vocal-v4-final.pt`.
+  SHA-256은 `5b2c27a2bd93833984cdd30a81de992f194a2a1fac6a9d6e471caf17845ee888`이다.
+- HumTrans의 `CC BY-NC 4.0` 조건에 따라 비상업적 연구·평가용으로 사용한다.
+  자동 라벨에 사용한 외부 모델의 이용 조건도 상업 사용 전에 확인해야 한다.
+
+저장소 루트에서 위 실행 절차의 의존성을 설치한 뒤 체크섬을 확인하고 실행한다.
+다음 환경변수는 **이 명령으로 시작하는 서버에만** 적용된다.
+
+```bash
+shasum -a 256 artifacts/checkpoints/humtrans-acoustic-v4/vocal-v4-acoustic.pt
+
+HTI_PITCH_ENGINE=neural \
+HTI_ALLOW_YIN_FALLBACK=false \
+HTI_MODEL_PATH="$PWD/artifacts/checkpoints/humtrans-acoustic-v4/vocal-v4-acoustic.pt" \
+HTI_HYBRID_REFINEMENT=false \
+HTI_LOW_REGISTER_REFINEMENT=false \
+HTI_NORMALIZE_QUIET_INPUT=false \
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+다른 터미널에서 상태와 WAV 변환을 확인한다. `sample.wav`는 실제 입력 파일로 바꾼다.
+
+```bash
+curl http://127.0.0.1:8000/health
+curl -X POST http://127.0.0.1:8000/api/v1/clips/42/hti-transform \
+  -F audio=@sample.wav -F bpm=120 -F ppq=480
+```
+
+평가 조건을 유지하려면 하이브리드·저음 보정·작은 입력 증폭을 모두 꺼야 한다.
+하이브리드를 켜면 PESTO/YIN 등이 학습본 출력을 추가로 바꾸므로 아래 지표와 다른 경로다.
+`HTI_NORMALIZE_QUIET_INPUT`의 서버 기본값은 `true`이며, 연구용 실행에서만 `false`로
+지정한다. 체크포인트 경로만 지정하는 것으로는 평가 조건이 재현되지 않는다.
+`/health`의 엔진명은 원본과 동일한 `hti-vocal-neural-v4`이므로 가중치 구분에는
+`HTI_MODEL_PATH`와 체크섬을 사용한다. 서버는 자동으로 장치를 선택한다.
+
+동일한 옵션으로 CPU에서 직접 추론하려면 다음과 같이 로드한다.
+
+```python
+from app.domain.models import AudioBuffer
+from app.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
+from training.audio import load_pcm16_wav
+
+extractor = NeuralPitchExtractor(
+    "artifacts/checkpoints/humtrans-acoustic-v4/vocal-v4-acoustic.pt",
+    device="cpu",
+    hybrid_refinement=False,
+    low_register_refinement=False,
+    normalize_quiet_input=False,
+)
+samples, sample_rate = load_pcm16_wav("prepared-mono-22050.wav")
+track = extractor.extract(AudioBuffer(samples, sample_rate, len(samples) / sample_rate))
+```
+
+직접 입력은 **22,050 Hz·모노·16-bit PCM WAV**로 준비한다.
+API를 사용하면 FFmpeg가 이 변환을 수행한다.
+
+#### 평가 결과와 한계
+
+아래는 동일한 테스트 50클립(남성 M05·여성 F05 각 25개)을 WAV에서 새로 추론한 결과다.
+**pYIN/PESTO로 자동 음향 보정한 잠정 라벨 기준**이며, 사람이 청취 검수한 정확도나
+일반적인 남녀 성능이 아니다. 불확실한 라벨도 포함해 전체 클립을 집계했다.
+
+| 지표 | 기존 v4 | 음향 보정 학습본 |
+|---|---:|---:|
+| 남성 음높이 정확도 | 18.82% | 50.26% |
+| 여성 음높이 정확도 | 81.13% | 79.36% |
+| 전체 음높이 정확도 | 52.76% | 66.11% |
+| 전체 무음 구간 오검출률 | 19.70% | 15.02% |
+| 전체 발성 재현율 | 83.41% | 76.12% |
+| 전체 발성 F1 | 86.21% | 82.82% |
+
+남성 50% 이상·전체 무음 오검출 17.5% 이하 목표는 이 잠정 라벨에서만 달성했다.
+기존 악보 라벨 기준으로는 남성 37.36%에서 10.25%로 하락한다. 발성 누락도 늘었으므로
+자동으로 운영 모델을 교체하지 않는다. 별도 무음·백색잡음 12클립에서는 두 모델 모두
+노트 오검출이 0개였다. 테스트는 이번 학습·검증에서 제외했지만, 원래 v4의 사전학습에서
+평가 화자·곡이 겹쳤을 가능성은 배제하지 못했다.
+
+보존한 평가 요약은
+[`artifacts/reports/humtrans-acoustic-v4-summary.json`](artifacts/reports/humtrans-acoustic-v4-summary.json)이다.
+로컬 학습·평가 상세는 `artifacts/exports/exp/acoustic-v4-training/`에 있지만,
+이 실험 디렉터리와 입력 데이터는 Git 관리 대상이 아니므로 새 클론에는 포함되지 않는다.
+가중치 파일은 `.gitignore` 예외로 보존 대상에 포함했다.
+
+원본 v4로 돌아가려면 이 서버를 중지하고 추가 환경변수 없이 기존 실행 절차로 시작한다.
+셸에서 별도로 `export`한 설정이 있다면 먼저 해제한다.
+
 ## API
 
 ### `POST /api/v1/clips/{clipId}/hti-transform`

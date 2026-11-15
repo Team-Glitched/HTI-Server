@@ -16,3 +16,6 @@ artifacts/checkpoints/*
 artifacts/checkpoints/humtrans-max-v4-factorized/*
 !artifacts/checkpoints/humtrans-max-v4-factorized/vocal-v4-final.pt
 artifacts/exports/
+!artifacts/checkpoints/humtrans-acoustic-v4/
+artifacts/checkpoints/humtrans-acoustic-v4/*
+!artifacts/checkpoints/humtrans-acoustic-v4/vocal-v4-acoustic.pt
