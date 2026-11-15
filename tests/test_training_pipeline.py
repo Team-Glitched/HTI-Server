@@ -158,6 +158,11 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(0.0, yin_periodicity(np.zeros_like(sine), sample_rate))
         self.assertGreater(yin_periodicity(sine, sample_rate), 0.99)
 
+    def test_log_mel_returns_zeros_on_pure_silence(self) -> None:
+        config = TrainingConfig(n_mels=32)
+        features = log_mel_spectrogram(np.zeros(config.sample_rate, dtype=np.float32), config)
+        self.assertTrue(bool(np.all(features == 0.0)))
+
 
 class LabelTests(unittest.TestCase):
     def test_mtg_pseudo_targets_require_teacher_yin_chroma_consensus(self) -> None:
@@ -467,6 +472,30 @@ class VoicingRefinerTests(unittest.TestCase):
             periodicity=np.zeros(2, dtype=np.float32),
         )
         self.assertTrue(bool(voiced.all()))
+
+    def test_min_rms_and_periodicity_reject_silence_and_noise_despite_bypass(self) -> None:
+        config = SequenceDecoderConfig(
+            voicing_threshold=0.4,
+            periodicity_threshold=0.9,
+            periodicity_bypass_threshold=0.5,
+            min_rms=1e-4,
+            min_periodicity=0.35,
+        )
+        probability = np.array([0.99, 0.99, 0.99], dtype=np.float32)
+        periodicity = np.array([0.0, 0.15, 0.95], dtype=np.float32)
+        rms = np.array([0.0, 0.05, 0.02], dtype=np.float32)
+        voiced = decode_voicing(probability, config, periodicity=periodicity, rms=rms)
+        np.testing.assert_array_equal(np.array([False, False, True]), voiced)
+
+    def test_refiner_clamps_digital_silence_noise_floor(self) -> None:
+        pitch_logits = np.zeros((10, 4), dtype=np.float32)
+        pitch_logits[:, 0] = 3.0
+        probability = np.full(10, 0.5, dtype=np.float32)
+        periodicity = np.full(10, 0.9, dtype=np.float32)
+        rms = np.array([0.0, 0.0, 0.0] + [0.024] * 7, dtype=np.float32)
+        features = build_refiner_features(pitch_logits, probability, periodicity, rms)
+        # With 30% digital silence clamped at -65 dB, relative RMS at rms=0.024 (~ -32.4 dB) stays near +32.6 dB.
+        self.assertLess(float(features[-1, 5]), 40.0)
 
 
 if __name__ == "__main__":

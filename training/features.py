@@ -49,8 +49,10 @@ def log_mel_spectrogram(samples: np.ndarray, config: TrainingConfig) -> np.ndarr
     spectrum = np.fft.rfft(frames * window, axis=1)
     power = np.square(np.abs(spectrum), dtype=np.float64).astype(np.float32)
     mel_power = power @ mel_filterbank(config).T
+    max_power = float(mel_power.max()) if mel_power.size else 0.0
+    if max_power <= 1e-10:
+        return np.zeros_like(mel_power, dtype=np.float32)
 
-    reference = max(float(mel_power.max()), 1e-10)
-    decibels = 10.0 * np.log10(np.maximum(mel_power, 1e-10) / reference)
+    decibels = 10.0 * np.log10(np.maximum(mel_power, 1e-10) / max_power)
     normalized = (np.clip(decibels, -80.0, 0.0) + 80.0) / 80.0
     return normalized.astype(np.float32)

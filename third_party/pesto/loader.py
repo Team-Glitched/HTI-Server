@@ -1,13 +1,76 @@
 import logging
 import os
+import sys
+import types
 import typing
 from collections import defaultdict
 from typing import Optional
 
 import torch
-from omegaconf import DictConfig, ListConfig
-from omegaconf.base import ContainerMetadata, Metadata
-from omegaconf.nodes import AnyNode
+
+try:
+    from omegaconf import DictConfig, ListConfig
+    from omegaconf.base import ContainerMetadata, Metadata
+    from omegaconf.nodes import AnyNode
+except ImportError:
+    # Minimal pickle-compatible stand-ins so PESTO checkpoints load cleanly without omegaconf.
+    class DictConfig(dict):
+        def __setstate__(self, state):
+            if isinstance(state, dict):
+                self.__dict__.update(state)
+                content = state.get("_content")
+                if isinstance(content, dict):
+                    for key, value in content.items():
+                        self[key] = value._value() if hasattr(value, "_value") else getattr(value, "_val", value)
+
+    class ListConfig(list):
+        def __setstate__(self, state):
+            if isinstance(state, dict):
+                self.__dict__.update(state)
+                content = state.get("_content")
+                if isinstance(content, list):
+                    self.extend(
+                        value._value() if hasattr(value, "_value") else getattr(value, "_val", value)
+                        for value in content
+                    )
+
+    class ContainerMetadata:
+        def __setstate__(self, state):
+            if isinstance(state, dict):
+                self.__dict__.update(state)
+
+    class Metadata:
+        def __setstate__(self, state):
+            if isinstance(state, dict):
+                self.__dict__.update(state)
+
+    class AnyNode:
+        def __setstate__(self, state):
+            if isinstance(state, dict):
+                self.__dict__.update(state)
+
+        def _value(self):
+            return getattr(self, "_val", None)
+
+    for _cls, _mod_name in (
+        (DictConfig, "omegaconf.dictconfig"),
+        (ListConfig, "omegaconf.listconfig"),
+        (ContainerMetadata, "omegaconf.base"),
+        (Metadata, "omegaconf.base"),
+        (AnyNode, "omegaconf.nodes"),
+    ):
+        _cls.__module__ = _mod_name
+
+    for _mod_name in ("omegaconf", "omegaconf.dictconfig", "omegaconf.listconfig", "omegaconf.base", "omegaconf.nodes"):
+        _mod = sys.modules.get(_mod_name)
+        if _mod is None:
+            _mod = types.ModuleType(_mod_name)
+            sys.modules[_mod_name] = _mod
+        _mod.DictConfig = DictConfig
+        _mod.ListConfig = ListConfig
+        _mod.ContainerMetadata = ContainerMetadata
+        _mod.Metadata = Metadata
+        _mod.AnyNode = AnyNode
 
 from .data import Preprocessor
 from .model import PESTO, Resnet1d

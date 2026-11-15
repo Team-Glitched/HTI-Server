@@ -75,7 +75,9 @@ def build_refiner_features(
         pitch_probability * np.log(np.maximum(pitch_probability, 1e-12)), axis=1
     ) / np.log(pitch_probability.shape[1])
     rms_db = 20.0 * np.log10(np.maximum(rms, 1e-8))
-    relative_rms = rms_db - float(np.percentile(rms_db, 20.0))
+    # Clamp digital-silence 20th percentile (-160 dB) to avoid extreme outliers suppressing quiet notes.
+    noise_floor_db = max(float(np.percentile(rms_db, 20.0)), -65.0)
+    relative_rms = rms_db - noise_floor_db
     probability_delta = np.abs(np.gradient(probability))
     periodicity_delta = np.abs(np.gradient(periodicity))
     return np.column_stack(
