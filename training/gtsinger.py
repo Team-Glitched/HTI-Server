@@ -39,15 +39,25 @@ def _request(url: str, attempts: int = 5) -> urllib.response.addinfourl:
         try:
             request = urllib.request.Request(url, headers={"User-Agent": "hti-midi-service/0.1"})
             # python.org macOS builds do not always inherit the system keychain.
-            # Prefer the normal trust store, with the OS bundle as a safe fallback.
+            # Prefer certifi if available, then the normal trust store / OS bundle fallback.
             try:
                 context = ssl.create_default_context()
                 return urllib.request.urlopen(request, timeout=120, context=context)
             except urllib.error.URLError as exc:
-                system_bundle = Path("/etc/ssl/cert.pem")
-                if "CERTIFICATE_VERIFY_FAILED" not in str(exc) or not system_bundle.is_file():
+                if "CERTIFICATE_VERIFY_FAILED" not in str(exc):
                     raise
-                context = ssl.create_default_context(cafile=str(system_bundle))
+                cafile: str | None = None
+                try:
+                    import certifi
+
+                    cafile = certifi.where()
+                except ImportError:
+                    system_bundle = Path("/etc/ssl/cert.pem")
+                    if system_bundle.is_file():
+                        cafile = str(system_bundle)
+                if not cafile:
+                    raise
+                context = ssl.create_default_context(cafile=cafile)
                 return urllib.request.urlopen(request, timeout=120, context=context)
         except Exception as exc:  # pragma: no cover - network behavior is environment-specific
             error = exc

@@ -48,9 +48,18 @@ class TranscribeAudio:
         audio = self._decoder.decode(content, filename)
         min_note_seconds = options.min_note_ms / 1_000
         try:
-            track = self._pitch_extractor.extract(audio, min_note_seconds=min_note_seconds)
+            track = self._pitch_extractor.extract(
+                audio,
+                min_note_seconds=min_note_seconds,
+                enhance=options.enhance,
+            )
         except TypeError:
-            track = self._pitch_extractor.extract(audio)
+            try:
+                track = self._pitch_extractor.extract(
+                    audio, min_note_seconds=min_note_seconds
+                )
+            except TypeError:
+                track = self._pitch_extractor.extract(audio)
         calibration_matches_min_note = (
             track.calibrated_min_note_seconds is None
             or abs(track.calibrated_min_note_seconds - min_note_seconds) <= 1e-4
@@ -94,6 +103,7 @@ class TranscribeAudio:
             duration_ms=round(track.duration_seconds * 1_000),
             midi_notes=notes,
             engine=track.engine,
+            enhancement_applied=track.enhancement_applied,
         )
 
     @staticmethod

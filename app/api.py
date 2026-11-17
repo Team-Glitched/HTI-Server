@@ -60,6 +60,7 @@ def create_app(
         velocity: int = Form(100),
         quantize: int = Form(0),
         min_note_ms: int = Form(80),
+        enhance: str = Form("auto"),
     ) -> dict:
         content = await audio.read(MAX_UPLOAD_BYTES + 1)
         await audio.close()
@@ -74,6 +75,7 @@ def create_app(
                 velocity=velocity,
                 quantize=quantize,
                 min_note_ms=min_note_ms,
+                enhance=enhance,
             )
             async with inference_semaphore:
                 result = await run_in_threadpool(

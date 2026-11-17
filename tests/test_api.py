@@ -1,7 +1,9 @@
 import io
+import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 import wave
 from pathlib import Path
 
@@ -127,6 +129,81 @@ class ApiTest(unittest.TestCase):
         payload = response.json()
         self.assertEqual("COMPLETED", payload["status"])
         self.assertEqual("hti-vocal-neural-v4", payload["diagnostics"]["engine"])
+        self.assertEqual("none", payload["diagnostics"]["enhancement"])
+
+    def test_enhance_form_field_validation_and_passthrough(self) -> None:
+        bad = self.client.post(
+            "/api/v1/clips/42/hti-transform",
+            files={"audio": ("recording.wav", b"wave", "audio/wav")},
+            data={"enhance": "invalid_mode"},
+        )
+        self.assertEqual(422, bad.status_code)
+
+        for mode in ("auto", "off", "denoise"):
+            ok = self.client.post(
+                "/api/v1/clips/42/hti-transform",
+                files={"audio": ("recording.wav", b"wave", "audio/wav")},
+                data={"enhance": mode},
+            )
+            self.assertEqual(200, ok.status_code)
+
+    def test_build_pitch_extractor_respects_hti_model_path_and_yin_fallback(self) -> None:
+        import app.main as main_mod
+
+        override = Path(self.temporary.name) / "vocal-v4-multicorpus.pt"
+        override.write_bytes(b"stub")
+        with (
+            patch.dict(
+                os.environ,
+                {"HTI_MODEL_PATH": str(override), "HTI_PITCH_ENGINE": "neural"},
+                clear=False,
+            ),
+            patch("app.infrastructure.neural_pitch_extractor.NeuralPitchExtractor") as mock_extractor,
+        ):
+            main_mod._build_pitch_extractor()
+            mock_extractor.assert_called_once()
+            self.assertEqual(override, mock_extractor.call_args.args[0])
+
+        clean_env = dict(os.environ)
+        clean_env.pop("HTI_MODEL_PATH", None)
+        clean_env["HTI_PITCH_ENGINE"] = "neural"
+        with (
+            patch.dict(os.environ, clean_env, clear=True),
+            patch("app.infrastructure.neural_pitch_extractor.NeuralPitchExtractor") as mock_extractor,
+        ):
+            main_mod._build_pitch_extractor()
+            expected_default = (
+                main_mod.PROJECT_ROOT
+                / "artifacts"
+                / "checkpoints"
+                / "humtrans-max-v4-factorized"
+                / "vocal-v4-final.pt"
+            )
+            self.assertEqual(expected_default, mock_extractor.call_args.args[0])
+
+        with patch.dict(
+            os.environ,
+            {
+                "HTI_PITCH_ENGINE": "neural",
+                "HTI_MODEL_PATH": "/nonexistent/missing.pt",
+                "HTI_ALLOW_YIN_FALLBACK": "true",
+            },
+            clear=False,
+        ):
+            fallback = main_mod._build_pitch_extractor()
+            self.assertEqual("yin-baseline-v1", fallback.name)
+
+        with patch.dict(
+            os.environ,
+            {
+                "HTI_PITCH_ENGINE": "neural",
+                "HTI_MODEL_PATH": "/nonexistent/missing.pt",
+                "HTI_ALLOW_YIN_FALLBACK": "false",
+            },
+            clear=False,
+        ):
+            with self.assertRaises(RuntimeError):
+                main_mod._build_pitch_extractor()
 
 
 if __name__ == "__main__":

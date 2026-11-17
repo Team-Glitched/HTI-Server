@@ -34,6 +34,10 @@ class PitchTrack:
     calibrated_note_ends: tuple[float, ...] | None = None
     calibrated_notes: tuple[tuple[int, float, float], ...] | None = None
     calibrated_min_note_seconds: float | None = None
+    enhancement_applied: str | None = None
+
+
+_VALID_ENHANCE_MODES = frozenset({"auto", "off", "denoise", "vocal", "speaker"})
 
 
 @dataclass(frozen=True)
@@ -43,6 +47,7 @@ class TranscriptionOptions:
     velocity: int = 100
     quantize: int = 0
     min_note_ms: int = 80
+    enhance: str = "auto"
 
     def __post_init__(self) -> None:
         if not 20 <= self.bpm <= 300:
@@ -55,6 +60,13 @@ class TranscriptionOptions:
             raise ValueError("quantize must be one of 0, 4, 8, 16, 32")
         if not 30 <= self.min_note_ms <= 1_000:
             raise ValueError("min_note_ms must be between 30 and 1000")
+        normalized_enhance = str(self.enhance).strip().lower()
+        if normalized_enhance not in _VALID_ENHANCE_MODES:
+            raise ValueError(
+                f"enhance must be one of {sorted(_VALID_ENHANCE_MODES)}"
+            )
+        if normalized_enhance != self.enhance:
+            object.__setattr__(self, "enhance", normalized_enhance)
 
 
 @dataclass(frozen=True)
@@ -94,16 +106,20 @@ class TranscriptionResult:
     duration_ms: int
     midi_notes: tuple[MidiNote, ...]
     engine: str
+    enhancement_applied: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
+        diagnostics: dict[str, Any] = {
+            "engine": self.engine,
+            "noteCount": len(self.midi_notes),
+        }
+        if self.enhancement_applied is not None:
+            diagnostics["enhancement"] = self.enhancement_applied
         return {
             "bpm": self.bpm,
             "ppq": self.ppq,
             "durationMs": self.duration_ms,
             "midiNotes": [note.as_dict() for note in self.midi_notes],
-            "diagnostics": {
-                "engine": self.engine,
-                "noteCount": len(self.midi_notes),
-            },
+            "diagnostics": diagnostics,
         }
 

@@ -26,6 +26,11 @@ from app.infrastructure.acoustic_pitch_refiner import (
 import numpy as np
 
 from app.domain.models import AudioBuffer, PitchFrame, PitchTrack
+from app.infrastructure.audio_enhancer import (
+    ENHANCEMENT_MODES,
+    enhance_audio,
+    warmup_gtcrn,
+)
 from training.config import TrainingConfig
 from training.features import log_mel_spectrogram
 from training.hybrid import _centered_yin_track
@@ -50,6 +55,7 @@ class NeuralPitchExtractor:
     """Run the trained monophonic vocal model and its calibrated sequence decoder."""
 
     name = "hti-vocal-neural-v4"
+    enhancement_mode: str | None = None
 
     def __init__(self, checkpoint_path: str | Path, device: str = "auto", *,
                  hybrid_refinement: bool | None = None,
@@ -66,7 +72,8 @@ class NeuralPitchExtractor:
                  melodic_interval_refinement: bool | None = None,
                  note_boundary_calibration: bool | None = None,
                  note_level_calibration: bool | None = None,
-                 note_rearticulation_calibration: bool | None = None) -> None:
+                 note_rearticulation_calibration: bool | None = None,
+                 enhancement_mode: str | None = None) -> None:
         self.absorb_approach_slides = absorb_approach_slides
         self.cue_agreement_rearticulation = cue_agreement_rearticulation
         self.consensus_voicing_rescue = consensus_voicing_rescue
@@ -82,6 +89,7 @@ class NeuralPitchExtractor:
         self.low_register_refinement = low_register_refinement
         self.use_rmvpe = use_rmvpe
         self.use_some = use_some
+        self.enhancement_mode = enhancement_mode
         try:
             import torch
         except ImportError as exc:
@@ -148,7 +156,14 @@ class NeuralPitchExtractor:
         self._warmup_hybrid_models()
 
     def _warmup_hybrid_models(self) -> None:
-        """Preload and warm PESTO during startup so the first request pays no cold-start hit."""
+        """Preload PESTO (and GTCRN enhancer when enabled) during startup."""
+        enh_mode = (
+            self.enhancement_mode
+            if self.enhancement_mode is not None
+            else os.getenv("HTI_ENHANCEMENT_MODE", "auto")
+        ).strip().lower()
+        if enh_mode != "off":
+            warmup_gtcrn()
         hybrid_enabled = _resolve_flag(self.hybrid_refinement, "HTI_HYBRID_REFINEMENT", True)
         pesto_ckpt = default_pesto_checkpoint_path()
         if not (hybrid_enabled and pesto_ckpt.is_file()):
@@ -178,7 +193,13 @@ class NeuralPitchExtractor:
             return "mps"
         return "cpu"
 
-    def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack:
+    def extract(
+        self,
+        audio: AudioBuffer,
+        *,
+        min_note_seconds: float = 0.08,
+        enhance: str | None = None,
+    ) -> PitchTrack:
         if audio.sample_rate != self.config.sample_rate:
             raise ValueError(
                 f"neural model expects {self.config.sample_rate} Hz audio, "
@@ -187,6 +208,27 @@ class NeuralPitchExtractor:
         samples = np.asarray(audio.samples, dtype=np.float32)
         if samples.ndim != 1:
             raise ValueError("pitch extractor expects mono audio")
+        eff_enhance = (
+            enhance
+            if enhance is not None
+            else (
+                self.enhancement_mode
+                if self.enhancement_mode is not None
+                else os.getenv("HTI_ENHANCEMENT_MODE", "auto")
+            )
+        ).strip().lower()
+        if eff_enhance not in ENHANCEMENT_MODES:
+            raise ValueError(
+                f"enhance must be one of {sorted(ENHANCEMENT_MODES)}, received {eff_enhance!r}"
+            )
+        enhancement_applied = "none"
+        if eff_enhance != "off":
+            try:
+                enh_report = enhance_audio(samples, audio.sample_rate, mode=eff_enhance)
+                samples = enh_report.samples
+                enhancement_applied = enh_report.applied
+            except Exception:
+                LOGGER.warning("Audio enhancement failed; using original audio", exc_info=True)
         if self.normalize_quiet_input:
             from app.infrastructure.humming_input import normalize_quiet_humming
             samples = normalize_quiet_humming(samples, audio.sample_rate)
@@ -503,6 +545,7 @@ class NeuralPitchExtractor:
                             some_midi=some_midi,
                             some_confidence=some_confidence,
                             some_bounds=some_bounds,
+                            rms=rms,
                         )
                     if reart_cal_enabled:
                         working_notes = calibrate_note_rearticulations_and_legato(
@@ -541,6 +584,7 @@ class NeuralPitchExtractor:
             calibrated_note_ends=calibrated_ends,
             calibrated_notes=calibrated_notes,
             calibrated_min_note_seconds=calibrated_min_note,
+            enhancement_applied=enhancement_applied,
         )
 
     def _frames(self, pitch, voiced, voicing_probability, rms, onset) -> tuple[PitchFrame, ...]:

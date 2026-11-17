@@ -111,19 +111,28 @@ def estimate_tuning_offset(
         stable = valid
     if v4_midi is not None and voiced is not None:
         v4_arr = np.asarray(v4_midi, dtype=np.float32)
+        med_frac_err = float(np.median(np.abs(ac[stable] - np.round(ac[stable]))))
+        in_tune_phys = med_frac_err <= 0.21
         if allow_wide_neural_offset:
-            v4_ok_hi = stable & np.asarray(voiced, dtype=bool) & (ac >= 46.5)
-            if int(np.sum(v4_ok_hi)) >= 8:
+            v_stable = stable & np.asarray(voiced, dtype=bool)
+            v4_ok_hi = v_stable & (ac >= 46.5)
+            if int(np.sum(v4_ok_hi)) >= max(16, int(0.35 * int(np.sum(v_stable)))):
                 diff_mod12 = (ac[v4_ok_hi] - v4_arr[v4_ok_hi] + 6.0) % 12.0 - 6.0
-                close = np.abs(diff_mod12) <= 0.90
-                if float(np.mean(close)) >= 0.70:
-                    return float(np.clip(np.median(diff_mod12[close]), -0.70, 0.70))
+                if in_tune_phys:
+                    close = np.abs(diff_mod12) <= 0.48
+                    if float(np.mean(close)) >= 0.82 and float(np.std(diff_mod12[close])) <= 0.25:
+                        return float(np.clip(np.median(diff_mod12[close]), -0.18, 0.18))
+                else:
+                    close = np.abs(diff_mod12) <= 0.90
+                    if float(np.mean(close)) >= 0.85 and float(np.std(diff_mod12[close])) <= 0.335:
+                        return float(np.clip(np.median(diff_mod12[close]), -0.65, 0.65))
         v4_ok = stable & np.asarray(voiced, dtype=bool)
         if int(np.sum(v4_ok)) >= 8:
             diff_mod12 = (ac[v4_ok] - v4_arr[v4_ok] + 6.0) % 12.0 - 6.0
-            close = np.abs(diff_mod12) <= 0.85
-            if float(np.mean(close)) >= 0.80:
-                return float(np.clip(np.median(diff_mod12[close]), -0.35, 0.35))
+            close = np.abs(diff_mod12) <= (0.55 if in_tune_phys else 0.85)
+            if float(np.mean(close)) >= 0.85 and float(np.std(diff_mod12[close])) <= 0.335:
+                lim = 0.18 if in_tune_phys else 0.35
+                return float(np.clip(np.median(diff_mod12[close]), -lim, lim))
     angles = 2.0 * np.pi * ac[stable]
     w = p_conf[stable] * y_conf[stable]
     w_sum = float(np.sum(w))
@@ -195,6 +204,7 @@ def estimate_dynamic_tuning_curve(
     cs_s = np.concatenate(([0.0], np.cumsum(w_sin)))
     cs_c = np.concatenate(([0.0], np.cumsum(w_cos)))
 
+    in_tune_stable = float(np.median(np.abs(ac_fill[stable] - np.round(ac_fill[stable])))) <= 0.21
     radius = max(1, int(window_radius))
     for i in range(n):
         lo = max(0, i - radius)
@@ -207,10 +217,17 @@ def estimate_dynamic_tuning_curve(
             if r_c >= 0.62:
                 loc_delta = float(np.arctan2(sm, cm) / (2.0 * np.pi))
                 blend = float(np.clip((r_c - 0.62) / 0.25, 0.0, 0.75))
-                if allow_wide_neural_offset:
-                    curve[i] = float(np.clip(base_off + blend * loc_delta, base_off - 0.30, base_off + 0.30))
+                if allow_wide_neural_offset and not (in_tune_stable and abs(base_off) <= 0.18):
+                    curve[i] = float(
+                        np.clip(
+                            np.clip(base_off + blend * loc_delta, base_off - 0.30, base_off + 0.30),
+                            -0.65,
+                            0.65,
+                        )
+                    )
                 else:
-                    curve[i] = float(np.clip((1.0 - blend) * base_off + blend * loc_delta, -0.35, 0.35))
+                    lim = 0.22 if (in_tune_stable and abs(base_off) <= 0.18) else 0.35
+                    curve[i] = float(np.clip((1.0 - blend) * base_off + blend * loc_delta, -lim, lim))
     return curve
 
 
@@ -252,6 +269,8 @@ def detect_acoustic_rearticulations(
         if np.any(out[lo:hi]):
             return False
         if not np.any(voiced_arr[idx : min(n, idx + 3)]):
+            return False
+        if idx + 6 <= n and int(np.sum(voiced_arr[idx : idx + 6])) < 4:
             return False
         has_ac = (
             float(np.max(p_conf[idx : min(n, idx + 3)])) >= 0.38
@@ -304,9 +323,9 @@ def detect_acoustic_rearticulations(
             and float(bounds[t]) >= float(bounds[t - 1])
             and float(bounds[t]) >= float(bounds[t + 1])
             and pre_peak >= 0.005
-            and post_peak >= 0.005
+            and post_peak >= max(0.005, 0.38 * pre_peak)
             and cur < 0.72 * pre_peak
-            and cur < 0.72 * post_peak
+            and cur < (0.68 if float(bounds[t]) < 0.50 else 0.72) * post_peak
             and _can_place(t + 1)
         ):
             out[t + 1] = True
@@ -622,7 +641,7 @@ def _refine_plateau_consensus(
         curr_target = int(result[pa] + midi_min)
         if (
             midi_min <= ac_target <= midi_max
-            and 1 <= abs(ac_target - curr_target) <= 2
+            and 1 <= abs(ac_target - curr_target) <= 10
             and abs(ac_med - ac_target) <= 0.30
             and float(np.quantile(np.abs(ac_vals - ac_med), 0.85)) <= 0.40
         ):
@@ -968,22 +987,26 @@ def _calibrate_melodic_plateaus(
     best_scale = None
     scale_conf = 0.0
     if total_dur >= 40 and len(valid_pl) >= 4:
+        def _vote_p(p_val: int, c_med: float) -> int:
+            return int(round(c_med)) if abs(c_med - p_val) > 0.42 else p_val
+
         pc_dur = [0] * 12
-        for s, e, p_val, _, _ in valid_pl:
-            pc_dur[p_val % 12] += e - s
+        for s, e, p_val, _, c_med in valid_pl:
+            pc_dur[_vote_p(p_val, c_med) % 12] += e - s
         dom_pc = int(np.argmax(pc_dur))
         cad_pl = [pl for pl in valid_pl if (pl[1] - pl[0]) >= 10] or valid_pl
-        final_pc = cad_pl[-1][2] % 12
+        final_pc = _vote_p(cad_pl[-1][2], cad_pl[-1][4]) % 12
 
         best_score = -1.0
         for root, sc in enumerate(_DIATONIC_SCALES):
             score = 0.0
             for s, e, p_val, _, c_med in valid_pl:
                 dur = e - s
-                if (p_val % 12) in sc:
+                vp = _vote_p(p_val, c_med)
+                if (vp % 12) in sc:
                     score += dur * 1.0
                 nearest_in = min(
-                    abs(c_med - (p_val + d)) for d in (-1, 0, 1) if ((p_val + d) % 12) in sc
+                    abs(c_med - (vp + d)) for d in (-1, 0, 1) if ((vp + d) % 12) in sc
                 )
                 score += dur * max(0.0, 1.0 - nearest_in) * 0.5
             if melodic_scale_calibration:
@@ -996,16 +1019,25 @@ def _calibrate_melodic_plateaus(
                 best_scale = sc
 
         if best_scale is not None:
-            in_scale_dur = sum((pl[1] - pl[0]) for pl in valid_pl if (pl[2] % 12) in best_scale)
+            in_scale_dur = sum(
+                (pl[1] - pl[0])
+                for pl in valid_pl
+                if (_vote_p(pl[2], pl[4]) % 12) in best_scale
+            )
             scale_conf = in_scale_dur / max(1, total_dur)
         else:
             scale_conf = 0.0
 
-        max_med_err = 0.88 if melodic_scale_calibration else 0.85
-        if scale_conf >= 0.68 and best_scale is not None:
+        max_med_err = 0.85
+        if scale_conf >= 0.70 and best_scale is not None:
             for idx_p, pl in enumerate(plateaus):
                 s, e, p_val, _, c_med = pl
-                if (e - s) < 6 or (p_val % 12) in best_scale or abs(c_med - p_val) > max_med_err:
+                if (
+                    (e - s) < 6
+                    or (p_val % 12) in best_scale
+                    or abs(c_med - p_val) > max_med_err
+                    or abs(c_med - p_val) <= 0.16
+                ):
                     continue
                 if (
                     0 < idx_p < len(plateaus) - 1
@@ -1042,14 +1074,14 @@ def _calibrate_melodic_plateaus(
                     )
                     if (
                         (raw_dist <= 0.72 and step * (c_med - p_val) >= 0.15)
-                        or (eff_dist <= 0.78 and len(local_res) >= 2 and step * (corr_c - p_val) >= 0.08)
-                        or (adj_match and raw_dist <= 0.88 and step * (c_med - p_val) >= 0.0)
+                        or (eff_dist <= 0.78 and len(local_res) >= 2 and step * (corr_c - p_val) >= 0.12)
+                        or (adj_match and raw_dist <= 0.82 and step * (c_med - p_val) >= 0.15)
                         or (
                             melodic_scale_calibration
                             and adj_match
                             and eff_dist <= 0.72
-                            and raw_dist <= 0.90
-                            and step * (c_med - p_val) >= 0.0
+                            and raw_dist <= 0.82
+                            and step * (c_med - p_val) >= 0.15
                         )
                     ):
                         candidates.append((eff_dist, cand))
@@ -1172,7 +1204,12 @@ def _calibrate_melodic_plateaus(
                 ):
                     plateaus[idx_p][2] = cand
                     continue
-            if best_scale is not None and scale_conf >= 0.72 and (pk % 12) not in best_scale:
+            if (
+                best_scale is not None
+                and scale_conf >= 0.72
+                and (pk % 12) not in best_scale
+                and abs(pl_cal[idx_p] - pk) > 0.22
+            ):
                 for step in (-1, 1):
                     cand = pk + step
                     if (
@@ -1471,8 +1508,8 @@ def refine_hybrid_acoustic(
         allow_wide_neural_offset=melodic_scale_calibration,
     )
 
-    p_ok_low = np.isfinite(pesto) & (pesto >= midi_min) & (pesto < 54.0) & (pesto_conf >= 0.45)
-    y_ok_low = np.isfinite(yin) & (yin >= midi_min) & (yin < 54.0) & (yin_conf >= 0.78)
+    p_ok_low = np.isfinite(pesto) & (pesto >= midi_min) & (pesto < 55.5) & (pesto_conf >= 0.45)
+    y_ok_low = np.isfinite(yin) & (yin >= midi_min) & (yin < 55.5) & (yin_conf >= 0.78)
     strong_low_harmony = (
         p_ok_low
         & y_ok_low
@@ -1529,7 +1566,7 @@ def refine_hybrid_acoustic(
                 or float(np.median(v4_low - ac_det)) >= 4.5
                 or (
                     float(np.median(ac_det)) < 55.0
-                    and float(np.mean(np.abs(v4_low - ac_det) >= 1.2)) >= 0.35
+                    and float(np.mean(np.abs(v4_low - ac_det) >= 0.65)) >= 0.20
                 )
             ):
                 low_chroma_mismatch = True
@@ -1560,7 +1597,14 @@ def refine_hybrid_acoustic(
                     )
                     or (
                         float(np.median(ac_seg)) < 55.0
-                        and float(np.mean(np.abs(v4_seg - ac_seg) >= 1.2)) >= 0.35
+                        and (
+                            float(np.mean(np.abs(v4_seg - ac_seg) >= 0.65)) >= 0.20
+                            or (
+                                len(v4_seg) > 0
+                                and int(np.ptp(v4_seg)) >= 1
+                                and float(np.std(ac_seg)) <= 0.48
+                            )
+                        )
                     )
                 ):
                     is_low_seg = True
@@ -2233,6 +2277,7 @@ def detect_cue_agreement_rearticulations(
                 post_pk = float(np.max(rms_arr[t + 1 : t + 7]))
                 if (
                     min(pre_pk, post_pk) >= 0.010
+                    and post_pk >= 0.38 * pre_pk
                     and dip_min <= 0.795 * pre_pk
                     and dip_min <= 0.94 * post_pk
                     and not np.any(out[max(0, t - spacing + 1) : min(n, t + spacing)])
@@ -2398,6 +2443,7 @@ def calibrate_note_pitches_and_scoops(
     some_confidence: np.ndarray | None = None,
     some_bounds: np.ndarray | None = None,
     merge_unarticulated_same: bool = True,
+    rms: np.ndarray | None = None,
 ) -> list[tuple[int, float, float]]:
     """Refine quantized notes at the note level using multi-tracker consensus and scoop folding."""
     if not notes or hop_seconds <= 0.0:
@@ -2429,9 +2475,10 @@ def calibrate_note_pitches_and_scoops(
         else None
     )
     s_b = np.asarray(some_bounds, dtype=np.float32) if some_bounds is not None and len(some_bounds) == n_f else None
+    rms_arr = np.asarray(rms, dtype=np.float32) if rms is not None and len(rms) == n_f else None
     tc_arr = np.broadcast_to(np.asarray(tuning_offset, dtype=np.float32), (n_f,))
 
-    # 1) Fold unarticulated post-leap upward approach scoop when SOME already holds target pitch.
+    # 1) Fold short post-rest upward/downward approach scoops or brief monotonic chromatic glide ticks.
     if len(ns) >= 3 and s_m is not None and s_c is not None and s_b is not None:
         k = 1
         while k < len(ns) - 1:
@@ -2465,6 +2512,27 @@ def calibrate_note_pitches_and_scoops(
                     ns.pop(k)
                     orig_pitches.pop(k)
                     continue
+            if (
+                abs(s1 - ns[k - 1][2]) <= 0.015
+                and abs(s2 - e1) <= 0.015
+                and (e1 - s1) <= 0.092
+                and (ns[k - 1][2] - ns[k - 1][1]) >= 0.130
+                and (e2 - s2) >= 0.130
+                and ((p_prev < p1 < p2) or (p_prev > p1 > p2))
+                and abs(p2 - p_prev) <= 3
+            ):
+                w1_op = onset_p[max(0, fa1 - 1) : min(n_f, fa1 + 2)]
+                w1_sb = s_b[max(0, fa1 - 1) : min(n_f, fa1 + 2)]
+                if (
+                    (w1_op.size == 0 or float(np.max(w1_op)) < 0.32)
+                    and (win_op.size == 0 or float(np.max(win_op)) < 0.32)
+                    and (w1_sb.size == 0 or float(np.max(w1_sb)) < 0.22)
+                    and (win_sb.size == 0 or float(np.max(win_sb)) < 0.22)
+                ):
+                    ns[k - 1][2] = e1
+                    ns.pop(k)
+                    orig_pitches.pop(k)
+                    continue
             k += 1
 
     def breaks_scale(old_p: int, new_p: int) -> bool:
@@ -2486,19 +2554,27 @@ def calibrate_note_pitches_and_scoops(
 
         raw_est: list[float] = []
         cal_est: list[float] = []
+        phys_raw: list[float] = []
+        phys_cal: list[float] = []
         yv = _masked_track_median(yin_m, yin_c, sl, 0.80)
         if yv is not None:
             raw_est.append(yv)
             cal_est.append(yv - tc_med)
+            phys_raw.append(yv)
+            phys_cal.append(yv - tc_med)
         pv = _masked_track_median(pesto_m, pesto_c, sl, 0.65)
         if pv is not None:
             raw_est.append(pv)
             cal_est.append(pv - tc_med)
+            phys_raw.append(pv)
+            phys_cal.append(pv - tc_med)
         if r_m is not None and r_c is not None:
             rv = _masked_track_median(r_m, r_c, sl, 0.60)
             if rv is not None:
                 raw_est.append(rv)
                 cal_est.append(rv - tc_med)
+                phys_raw.append(rv)
+                phys_cal.append(rv - tc_med)
         sm_raw: float | None = None
         if s_m is not None and s_c is not None:
             sm_raw = _masked_track_median(s_m, s_c, sl, 0.72)
@@ -2507,22 +2583,28 @@ def calibrate_note_pitches_and_scoops(
                 cal_est.append(sm_raw - 0.5 * tc_med)
         v4_med = float(np.median(v4_arr[sl]))
 
-        # P1: Stale pre-split merge error (>= 0.85 st error in both raw and calibrated 3+ tracker consensus).
+        # P1: Consensus error across >= 3 agreeing trackers (fixes both stale merges and 3..14 st key/octave misses).
         if len(cal_est) >= 3 and (max(raw_est) - min(raw_est)) <= 0.45:
             med_c = float(np.median(cal_est))
             med_r = float(np.median(raw_est))
             cand = int(round(med_c))
             if (
                 cand == int(round(med_r))
-                and 0.85 <= abs(med_c - p) <= 2.20
+                and 0.85 <= abs(med_c - p) <= 14.5
                 and abs(med_c - cand) <= 0.35
                 and (not breaks_scale(p, cand) or abs(med_c - p) >= 1.15)
             ):
                 ns[idx_n][0] = cand
                 continue
 
-        # P2: Undo false +/-1 overwrite when near-A440 v4 (in same octave) and SOME both agree on cand.
-        if sm_raw is not None and abs(tc_med) <= 0.20:
+        # P2: Undo false +/-1 overwrite when near-A440 v4 (in same octave) and SOME both agree on cand,
+        # unless physical F0 trackers tightly hold p.
+        phys_holds_p = (
+            len(phys_cal) >= 2
+            and abs(float(np.median(phys_cal)) - p) <= 0.20
+            and abs(float(np.median(phys_raw)) - p) <= 0.22
+        )
+        if sm_raw is not None and abs(tc_med) <= 0.20 and not phys_holds_p:
             v4_int = int(round(v4_med))
             if (
                 abs(v4_med - p) <= 1.2
@@ -2550,15 +2632,12 @@ def calibrate_note_pitches_and_scoops(
                 ns[idx_n][0] = cand_r
                 continue
 
-    # 3) Consolidate unarticulated restored same-pitch splits caused by false stair-step pitches.
+    # 3) Consolidate unarticulated restored same-pitch splits and decaying micro release tails.
     if merge_unarticulated_same and len(ns) >= 2:
         k = 0
         while k < len(ns) - 1:
-            if (
-                ns[k][0] == ns[k + 1][0]
-                and orig_pitches[k] != orig_pitches[k + 1]
-                and abs(ns[k + 1][1] - ns[k][2]) <= 0.005
-            ):
+            same_p = ns[k][0] == ns[k + 1][0] and abs(ns[k + 1][1] - ns[k][2]) <= 0.015
+            if same_p:
                 fa2 = max(0, int(round(ns[k + 1][1] / hop_seconds)))
                 win_op = onset_p[max(0, fa2 - 1) : min(n_f, fa2 + 2)]
                 op2 = float(np.max(win_op)) if win_op.size > 0 else 0.0
@@ -2567,7 +2646,28 @@ def calibrate_note_pitches_and_scoops(
                     sb2 = float(np.max(win_sb)) if win_sb.size > 0 else 0.0
                 else:
                     sb2 = 0.0
-                if op2 < 0.25 and sb2 < 0.18:
+                stairstep_merge = (
+                    orig_pitches[k] != orig_pitches[k + 1]
+                    and abs(ns[k + 1][1] - ns[k][2]) <= 0.005
+                    and op2 < 0.25
+                    and sb2 < 0.18
+                )
+                decay_tail_clone = False
+                if (
+                    not stairstep_merge
+                    and rms_arr is not None
+                    and (ns[k][2] - ns[k][1]) >= 0.16
+                    and (ns[k + 1][2] - ns[k + 1][1]) <= 0.105
+                    and op2 < 0.25
+                    and sb2 < 0.20
+                ):
+                    fa1 = max(0, int(round(ns[k][1] / hop_seconds)))
+                    fb2 = min(n_f, max(fa2 + 1, int(round(ns[k + 1][2] / hop_seconds))))
+                    r1 = float(np.median(rms_arr[fa1 : max(fa1 + 1, fa2)]))
+                    r2 = float(np.median(rms_arr[fa2:fb2]))
+                    if r1 > 0.0 and r2 <= 0.52 * r1:
+                        decay_tail_clone = True
+                if stairstep_merge or decay_tail_clone:
                     ns[k][2] = ns[k + 1][2]
                     ns.pop(k + 1)
                     orig_pitches.pop(k + 1)
@@ -2802,6 +2902,8 @@ def calibrate_note_rearticulations_and_legato(
                     cue_op_sf = (
                         op_pk >= 0.35
                         and sf_pk >= 1.15
+                        and post_rms >= 0.40 * pre_rms
+                        and ((e - f * hop_seconds) >= 0.105 or post_rms >= 0.72 * pre_rms)
                         and dip_rms <= 0.86 * min(pre_rms, post_rms)
                         and iqr1 <= 0.65
                         and iqr2 <= 0.50
@@ -2810,7 +2912,8 @@ def calibrate_note_rearticulations_and_legato(
                         pre_vp >= 0.94
                         and dip_vp <= 0.72 * pre_vp
                         and dip_rms <= 0.80 * pre_rms
-                        and post_rms >= 1.12 * dip_rms
+                        and post_rms >= max(1.12 * dip_rms, 0.42 * pre_rms)
+                        and ((e - f * hop_seconds) >= 0.105 or post_rms >= 0.72 * pre_rms)
                         and op_valley >= 0.08
                         and iqr1 <= 0.26
                         and iqr2 <= 0.26

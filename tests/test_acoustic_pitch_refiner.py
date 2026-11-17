@@ -6,6 +6,7 @@ from app.infrastructure.acoustic_pitch_refiner import (
     _calibrate_melodic_plateaus,
     _infer_note_diatonic_scale,
     _plateau_interior_pitch,
+    _refine_plateau_consensus,
     calibrate_note_boundaries,
     calibrate_note_pitches_and_scoops,
     calibrate_note_rearticulations_and_legato,
@@ -1853,3 +1854,121 @@ class AppReadyRefinerSafetyTests(unittest.TestCase):
             )
             recovered = [int(result[i * 18] + midi_min) for i in range(len(seq))]
             self.assertEqual(seq, recovered)
+
+    def test_tuning_offset_ignores_in_tune_and_erratic_wrong_key_neural_predictions(self) -> None:
+        # In-tune B major physical F0 (47, 49, 51, 52) with +0.5/+1 erratic neural predictions
+        # must NOT be transposed out of B major.
+        n = 64
+        ac = np.repeat([47.02, 48.99, 51.01, 52.00], 16).astype(np.float32)
+        v4_err = np.repeat([48.0, 49.0, 52.0, 52.0], 16).astype(np.float32)
+        p_c = np.full(n, 0.94, dtype=np.float32)
+        y_c = np.full(n, 0.92, dtype=np.float32)
+        voiced = np.ones(n, dtype=bool)
+        off_b = estimate_tuning_offset(ac, p_c, ac, y_c, v4_err, voiced, allow_wide_neural_offset=True)
+        self.assertLessEqual(abs(off_b), 0.18)
+
+        # Erratic scattered neural disagreement even when physical notes sit away from integer centers.
+        ac_drift = np.repeat([45.28, 50.72, 52.26, 54.73], 16).astype(np.float32)
+        v4_wild = np.repeat([46.0, 50.0, 53.0, 54.0], 16).astype(np.float32)
+        off_wild = estimate_tuning_offset(ac_drift, p_c, ac_drift, y_c, v4_wild, voiced, allow_wide_neural_offset=True)
+        self.assertLessEqual(abs(off_wild), 0.30)
+
+    def test_melodic_plateaus_physical_center_lock_preserves_sharp_keys(self) -> None:
+        # D major melody [50, 52, 54(F#), 50, 54(F#), 52] with centered physical pitches (<= 0.12st):
+        # Pass 3 must keep F#3 (54) even if earlier notes or chromatic accidentals bias C major.
+        midi_min = 36
+        seq = [50, 52, 54, 55, 52, 50]
+        pitches = np.repeat(seq, 12)
+        acoustic = pitches.astype(np.float32) + np.tile([0.04, -0.05, 0.06, -0.04, 0.03, -0.03], 12).astype(np.float32)
+        # Also test non-C-major physical note 54.08 right next to 55 in a C-major phrase -> kept at 54.
+        pitches_c = np.repeat([48, 52, 55, 54, 55, 52, 48], 12)
+        ac_c = pitches_c.astype(np.float32)
+        ac_c[36:48] = 54.08
+        res_c = (pitches_c - midi_min).astype(int)
+        _calibrate_melodic_plateaus(
+            result=res_c,
+            detected=np.ones(len(res_c), dtype=bool),
+            onsets=np.zeros(len(res_c), dtype=bool),
+            yin=ac_c,
+            yin_conf=np.full(len(res_c), 0.94, dtype=np.float32),
+            pesto=ac_c,
+            pesto_conf=np.full(len(res_c), 0.92, dtype=np.float32),
+            midi_min=midi_min,
+            max_idx=48,
+            tuning_offset=0.0,
+            melodic_scale_calibration=True,
+        )
+        self.assertEqual(54, int(res_c[42] + midi_min))
+
+    def test_three_plus_tracker_consensus_rescues_wide_3_to_10_semitone_errors(self) -> None:
+        midi_min = 36
+        n = 24
+        res = np.full(n, 52 - midi_min, dtype=int)  # 7-semitone fifth error vs sung 45 (A2)
+        det = np.ones(n, dtype=bool)
+        ac = np.full(n, 45.05, dtype=np.float32)
+        _refine_plateau_consensus(
+            result=res,
+            detected=det,
+            yin_midi=ac,
+            yin_conf=np.full(n, 0.92, dtype=np.float32),
+            pesto_midi=ac,
+            pesto_conf=np.full(n, 0.90, dtype=np.float32),
+            start=0,
+            end=n,
+            midi_min=midi_min,
+            midi_max=84,
+            tuning_offset=0.0,
+        )
+        self.assertTrue(np.all(res + midi_min == 45))
+
+        hop = 0.01
+        notes = [(57, 0.00, 0.24)]  # 5 semitones wrong vs agreed physical 52 (E3)
+        track = np.full(24, 52.04, dtype=np.float32)
+        out = calibrate_note_pitches_and_scoops(
+            notes,
+            np.zeros(24, dtype=np.float32),
+            track,
+            np.full(24, 0.94, dtype=np.float32),
+            track,
+            np.full(24, 0.90, dtype=np.float32),
+            0.0,
+            np.full(24, 57.0, dtype=np.float32),
+            hop,
+            rmvpe_midi=track,
+            rmvpe_confidence=np.full(24, 0.88, dtype=np.float32),
+            some_midi=track,
+            some_confidence=np.full(24, 0.90, dtype=np.float32),
+            some_bounds=np.zeros(24, dtype=np.float32),
+        )
+        self.assertEqual([(52, 0.00, 0.24)], out)
+
+    def test_calibrate_note_pitches_absorbs_decay_tail_clone_and_protects_phys_held_note(self) -> None:
+        hop = 0.01
+        n = 50
+        yin_m = np.full(n, 50.04, dtype=np.float32)
+        pesto_m = np.full(n, 50.02, dtype=np.float32)
+        rmvpe_m = np.full(n, 50.05, dtype=np.float32)
+        some_m = np.full(n, 51.00, dtype=np.float32)
+        v4_m = np.full(n, 51.00, dtype=np.float32)
+        rms = np.full(n, 0.14, dtype=np.float32)
+        rms[40:] = 0.04  # <= 52% decay tail
+        notes = [(50, 0.00, 0.40), (50, 0.40, 0.49)]
+        out = calibrate_note_pitches_and_scoops(
+            notes,
+            np.zeros(n, dtype=np.float32),
+            yin_m,
+            np.full(n, 0.94, dtype=np.float32),
+            pesto_m,
+            np.full(n, 0.92, dtype=np.float32),
+            0.0,
+            v4_m,
+            hop,
+            rmvpe_midi=rmvpe_m,
+            rmvpe_confidence=np.full(n, 0.90, dtype=np.float32),
+            some_midi=some_m,
+            some_confidence=np.full(n, 0.85, dtype=np.float32),
+            some_bounds=np.zeros(n, dtype=np.float32),
+            rms=rms,
+        )
+        # Physical trackers hold 50 (not overwritten by P2 to 51) AND dying 90ms tail merges into 50!
+        self.assertEqual([(50, 0.00, 0.49)], out)
