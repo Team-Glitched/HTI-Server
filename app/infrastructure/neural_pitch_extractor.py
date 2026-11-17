@@ -7,7 +7,14 @@ from app.infrastructure.acoustic_pitch_refiner import (
     default_pesto_checkpoint_path,
     default_rmvpe_checkpoint_path,
     default_some_checkpoint_path,
+    absorb_approach_slides,
+    calibrate_note_boundaries,
+    calibrate_note_pitches_and_scoops,
+    calibrate_note_rearticulations_and_legato,
+    consensus_pitch_track,
     detect_acoustic_rearticulations,
+    detect_cue_agreement_rearticulations,
+    estimate_dynamic_tuning_curve,
     extract_normalized_acoustic_tracks,
     extract_rmvpe_track,
     extract_some_track,
@@ -38,7 +45,27 @@ class NeuralPitchExtractor:
                  low_register_refinement: bool | None = None,
                  normalize_quiet_input: bool = True,
                  use_rmvpe: bool | None = None,
-                 use_some: bool | None = None) -> None:
+                 use_some: bool | None = None,
+                 consensus_voicing_rescue: bool | None = None,
+                 anchor_measured_pitch: bool | None = None,
+                 absorb_approach_slides: bool | None = None,
+                 cue_agreement_rearticulation: bool | None = None,
+                 suppress_unvoiced_hallucinations: bool | None = None,
+                 melodic_scale_calibration: bool | None = None,
+                 melodic_interval_refinement: bool | None = None,
+                 note_boundary_calibration: bool | None = None,
+                 note_level_calibration: bool | None = None,
+                 note_rearticulation_calibration: bool | None = None) -> None:
+        self.absorb_approach_slides = absorb_approach_slides
+        self.cue_agreement_rearticulation = cue_agreement_rearticulation
+        self.consensus_voicing_rescue = consensus_voicing_rescue
+        self.anchor_measured_pitch = anchor_measured_pitch
+        self.suppress_unvoiced_hallucinations = suppress_unvoiced_hallucinations
+        self.melodic_scale_calibration = melodic_scale_calibration
+        self.melodic_interval_refinement = melodic_interval_refinement
+        self.note_boundary_calibration = note_boundary_calibration
+        self.note_level_calibration = note_level_calibration
+        self.note_rearticulation_calibration = note_rearticulation_calibration
         self.normalize_quiet_input = normalize_quiet_input
         self.hybrid_refinement = hybrid_refinement
         self.low_register_refinement = low_register_refinement
@@ -195,6 +222,7 @@ class NeuralPitchExtractor:
         low_register_enabled = self.low_register_refinement
         if low_register_enabled is None:
             low_register_enabled = os.getenv("HTI_LOW_REGISTER_REFINEMENT", "false").lower() == "true"
+        raw_v4_midi: np.ndarray | None = None
         if hybrid_enabled and default_pesto_checkpoint_path().is_file():
             yin_midi, yin_confidence, pesto_midi, pesto_confidence = extract_normalized_acoustic_tracks(
                 samples,
@@ -251,6 +279,51 @@ class NeuralPitchExtractor:
                         "some_bounds": some_bounds,
                     }
                 )
+            forced_onsets = np.zeros(len(features), dtype=bool)
+            has_multi = rmvpe_midi is not None and some_midi is not None
+            default_multi = "true" if has_multi else "false"
+            interval_attr = getattr(self, "melodic_interval_refinement", None)
+            interval_enabled = (
+                interval_attr
+                if interval_attr is not None
+                else os.getenv("HTI_MELODIC_INTERVAL_REFINEMENT", default_multi).lower() == "true"
+            )
+            boundary_attr = getattr(self, "note_boundary_calibration", None)
+            boundary_enabled = (
+                boundary_attr
+                if boundary_attr is not None
+                else os.getenv("HTI_NOTE_BOUNDARY_CALIBRATION", default_multi).lower() == "true"
+            )
+            note_level_attr = getattr(self, "note_level_calibration", None)
+            note_level_enabled = (
+                note_level_attr
+                if note_level_attr is not None
+                else os.getenv("HTI_NOTE_LEVEL_CALIBRATION", default_multi).lower() == "true"
+            )
+            reart_cal_attr = getattr(self, "note_rearticulation_calibration", None)
+            reart_cal_enabled = (
+                reart_cal_attr
+                if reart_cal_attr is not None
+                else os.getenv("HTI_NOTE_REARTICULATION_CALIBRATION", default_multi).lower() == "true"
+            )
+            for flag, attr, env, fallback in (
+                ("consensus_voicing_rescue", self.consensus_voicing_rescue, "HTI_CONSENSUS_VOICING_RESCUE", default_multi),
+                ("suppress_unvoiced_hallucinations", self.suppress_unvoiced_hallucinations, "HTI_SUPPRESS_UNVOICED_HALLUCINATIONS", default_multi),
+                ("melodic_scale_calibration", self.melodic_scale_calibration, "HTI_MELODIC_SCALE_CALIBRATION", default_multi),
+                ("melodic_interval_refinement", interval_attr, "HTI_MELODIC_INTERVAL_REFINEMENT", default_multi),
+                ("anchor_measured_pitch", self.anchor_measured_pitch, "HTI_ANCHOR_MEASURED_PITCH", "false"),
+            ):
+                enabled = attr if attr is not None else os.getenv(env, fallback).lower() == "true"
+                if enabled and flag in refiner_params:
+                    refiner_kwargs[flag] = True
+            if "forced_onsets" in refiner_params:
+                refiner_kwargs["forced_onsets"] = forced_onsets
+            raw_ac_midi = np.where(
+                np.isfinite(pesto_midi) & np.isfinite(yin_midi),
+                0.55 * pesto_midi + 0.45 * yin_midi,
+                pesto_midi,
+            )
+            raw_v4_midi = pitch.astype(np.float32) + float(self.config.midi_min)
             pitch, voiced = refine_hybrid_acoustic(
                 pitch,
                 voiced,
@@ -280,6 +353,37 @@ class NeuralPitchExtractor:
                 salience_flux=salience_flux,
                 **reart_kwargs,
             )
+            onset = onset | (forced_onsets & voiced)
+            cue_enabled = self.cue_agreement_rearticulation
+            if cue_enabled is None:
+                cue_enabled = os.getenv("HTI_CUE_AGREEMENT_REARTICULATION", default_multi).lower() == "true"
+            if cue_enabled:
+                cue_params = inspect.signature(detect_cue_agreement_rearticulations).parameters
+                cue_kwargs = {}
+                if "voicing_probability" in cue_params:
+                    cue_kwargs["voicing_probability"] = voicing_probability
+                if "salience_flux" in cue_params:
+                    cue_kwargs["salience_flux"] = salience_flux
+                if "acoustic_midi" in cue_params:
+                    cue_kwargs["acoustic_midi"] = raw_ac_midi
+                if "causal_rearticulation" in cue_params:
+                    cue_kwargs["causal_rearticulation"] = interval_enabled
+                onset = detect_cue_agreement_rearticulations(
+                    pitch, voiced, onset, rms, onset_probability, some_bounds, **cue_kwargs
+                )
+            slides_enabled = self.absorb_approach_slides
+            if slides_enabled is None:
+                slides_enabled = os.getenv("HTI_ABSORB_APPROACH_SLIDES", "false").lower() == "true"
+            if slides_enabled:
+                self._absorb_slides(
+                    pitch, voiced, onset, voicing_probability, rms,
+                    consensus_pitch_track(
+                        yin_midi, yin_confidence, pesto_midi, pesto_confidence,
+                        rmvpe_midi, rmvpe_confidence, some_midi, some_confidence,
+                        self.config.midi_min, self.config.midi_max,
+                    ),
+                    audio.duration_seconds,
+                )
         elif low_register_enabled:
             yin_midi, yin_confidence = _centered_yin_track(
                 samples, self.config.sample_rate, len(features), self.config,
@@ -292,7 +396,119 @@ class NeuralPitchExtractor:
             onset = detect_acoustic_rearticulations(
                 rms, np.zeros_like(yin_confidence), yin_confidence, voiced, onset
             )
-        frames = tuple(
+        frames = self._frames(pitch, voiced, voicing_probability, rms, onset)
+        calibrated_ends: tuple[float, ...] | None = None
+        calibrated_notes: tuple[tuple[int, float, float], ...] | None = None
+        if hybrid_enabled and default_pesto_checkpoint_path().is_file() and (
+            boundary_enabled or note_level_enabled or reart_cal_enabled
+        ):
+            from app.application.transcribe import TranscribeAudio
+
+            prov_segs = TranscribeAudio._segment(
+                frames, audio.duration_seconds, 0.08, preserve_short_repeats=True
+            )
+            working_notes = [
+                (round(TranscribeAudio._core_pitch(seg.pitches)), seg.start_seconds, seg.end_seconds)
+                for seg in prov_segs
+            ]
+            if working_notes:
+                v4_midi = (
+                    raw_v4_midi
+                    if raw_v4_midi is not None
+                    else (pitch.astype(np.float32) + float(self.config.midi_min))
+                )
+                tuning_curve = estimate_dynamic_tuning_curve(
+                    pesto_midi,
+                    pesto_confidence,
+                    yin_midi,
+                    yin_confidence,
+                    v4_midi,
+                    voiced,
+                    allow_wide_neural_offset=True,
+                )
+                hop_seconds = self.config.hop_length / self.config.sample_rate
+                if boundary_enabled:
+                    cal_boundary_notes = calibrate_note_boundaries(
+                        working_notes,
+                        voiced,
+                        voicing_probability,
+                        onset_probability,
+                        rms,
+                        yin_midi,
+                        yin_confidence,
+                        pesto_midi,
+                        pesto_confidence,
+                        tuning_curve,
+                        hop_seconds,
+                        audio.duration_seconds,
+                        rmvpe_midi=rmvpe_midi,
+                        rmvpe_confidence=rmvpe_confidence,
+                        some_midi=some_midi,
+                        some_confidence=some_confidence,
+                        some_bounds=some_bounds,
+                        salience_flux=salience_flux,
+                        min_note_seconds=0.08,
+                    )
+                    calibrated_ends = tuple(note[2] for note in cal_boundary_notes)
+                    clamped_working: list[tuple[int, float, float]] = []
+                    for idx, (p_int, s_sec, _) in enumerate(working_notes):
+                        upper = (
+                            working_notes[idx + 1][1]
+                            if idx + 1 < len(working_notes)
+                            else audio.duration_seconds
+                        )
+                        e_sec = max(s_sec + 0.08, min(upper, cal_boundary_notes[idx][2]))
+                        clamped_working.append((p_int, s_sec, e_sec))
+                    working_notes = clamped_working
+                if note_level_enabled:
+                    working_notes = calibrate_note_pitches_and_scoops(
+                        working_notes,
+                        onset_probability,
+                        yin_midi,
+                        yin_confidence,
+                        pesto_midi,
+                        pesto_confidence,
+                        tuning_curve,
+                        v4_midi,
+                        hop_seconds,
+                        rmvpe_midi=rmvpe_midi,
+                        rmvpe_confidence=rmvpe_confidence,
+                        some_midi=some_midi,
+                        some_confidence=some_confidence,
+                        some_bounds=some_bounds,
+                    )
+                if reart_cal_enabled:
+                    working_notes = calibrate_note_rearticulations_and_legato(
+                        working_notes,
+                        voicing_probability,
+                        onset_probability,
+                        rms,
+                        yin_midi,
+                        yin_confidence,
+                        pesto_midi,
+                        pesto_confidence,
+                        tuning_curve,
+                        v4_midi,
+                        hop_seconds,
+                        rmvpe_midi=rmvpe_midi,
+                        rmvpe_confidence=rmvpe_confidence,
+                        some_midi=some_midi,
+                        some_confidence=some_confidence,
+                        some_bounds=some_bounds,
+                        salience_flux=salience_flux,
+                    )
+                if note_level_enabled or reart_cal_enabled:
+                    calibrated_notes = tuple(working_notes)
+        return PitchTrack(
+            frames,
+            audio.duration_seconds,
+            self.name,
+            calibrated_note_ends=calibrated_ends,
+            calibrated_notes=calibrated_notes,
+        )
+
+    def _frames(self, pitch, voiced, voicing_probability, rms, onset) -> tuple[PitchFrame, ...]:
+        return tuple(
             PitchFrame(
                 time_seconds=index * self.config.hop_length / self.config.sample_rate,
                 midi_pitch=(
@@ -302,9 +518,26 @@ class NeuralPitchExtractor:
                 rms=float(rms[index]),
                 onset=bool(onset[index]),
             )
-            for index in range(len(features))
+            for index in range(len(pitch))
         )
-        return PitchTrack(frames, audio.duration_seconds, self.name)
+
+    def _absorb_slides(self, pitch, voiced, onset, voicing_probability, rms, consensus,
+                       duration_seconds: float) -> None:
+        # The slide test is defined on notes, so segment once provisionally with the same
+        # segmenter the service uses, then fold slides back into the frame track.
+        from app.application.transcribe import TranscribeAudio
+
+        segments = TranscribeAudio._segment(
+            self._frames(pitch, voiced, voicing_probability, rms, onset), duration_seconds, 0.08
+        )
+        notes = [
+            (round(TranscribeAudio._core_pitch(seg.pitches)), seg.start_seconds, seg.end_seconds)
+            for seg in segments
+        ]
+        absorb_approach_slides(
+            pitch, voiced, onset, consensus, notes,
+            self.config.hop_length / self.config.sample_rate, self.config.midi_min,
+        )
 
     def _onset_peaks(self, probability: np.ndarray, voiced: np.ndarray) -> np.ndarray:
         onset = probability >= self.onset_threshold

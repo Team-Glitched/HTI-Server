@@ -192,6 +192,129 @@ class TranscribeAudioTest(unittest.TestCase):
         self.assertEqual(2, len(segments))
         self.assertEqual([49, 53], [round(TranscribeAudio._core_pitch(s.pitches)) for s in segments])
 
+    def test_segment_preserves_articulated_short_repeated_notes_when_enabled(self) -> None:
+        # Sustained 260 ms MIDI 50 -> explicitly re-articulated 100 ms MIDI 50 -> articulated next note MIDI 52
+        frames = tuple(
+            PitchFrame(
+                time_seconds=index * 0.01,
+                midi_pitch=52.0 if index >= 36 else 50.0,
+                confidence=1.0,
+                rms=0.1,
+                onset=(index in {0, 26, 36}),
+            )
+            for index in range(56)
+        )
+        preserved = TranscribeAudio._segment(
+            frames, duration_seconds=0.56, min_note_seconds=0.08, preserve_short_repeats=True
+        )
+        self.assertEqual(3, len(preserved))
+        self.assertEqual([50, 50, 52], [round(TranscribeAudio._core_pitch(s.pitches)) for s in preserved])
+
+        legacy = TranscribeAudio._segment(
+            frames, duration_seconds=0.56, min_note_seconds=0.08, preserve_short_repeats=False
+        )
+        self.assertEqual(2, len(legacy))
+        self.assertEqual([50, 52], [round(TranscribeAudio._core_pitch(s.pitches)) for s in legacy])
+
+        # Pre-transition onset right before an unarticulated pitch step merges into prev and promotes nxt.onset
+        frames_pre = tuple(
+            PitchFrame(
+                time_seconds=index * 0.01,
+                midi_pitch=52.0 if index >= 36 else 50.0,
+                confidence=1.0,
+                rms=0.1,
+                onset=(index in {0, 26}),
+            )
+            for index in range(56)
+        )
+        pre_segs = TranscribeAudio._segment(
+            frames_pre, duration_seconds=0.56, min_note_seconds=0.08, preserve_short_repeats=True
+        )
+        self.assertEqual(2, len(pre_segs))
+        self.assertEqual([50, 52], [round(TranscribeAudio._core_pitch(s.pitches)) for s in pre_segs])
+
+    def test_segment_latches_late_onset_after_pitch_step_and_merges_unarticulated_landing(self) -> None:
+        # Case A: pitch changes 59 -> 57 at t=0.25s, onset fires 20 ms later at t=0.27s;
+        # the short 100 ms trailing MIDI 57 must be latched as onset=True and preserved.
+        frames_late = tuple(
+            PitchFrame(
+                time_seconds=index * 0.01,
+                midi_pitch=59.0 if index < 25 else 57.0,
+                confidence=1.0,
+                rms=0.1,
+                onset=(index in {0, 27}),
+            )
+            for index in range(35)
+        )
+        segs_late = TranscribeAudio._segment(
+            frames_late, duration_seconds=0.35, min_note_seconds=0.08, preserve_short_repeats=True
+        )
+        self.assertEqual(2, len(segs_late))
+        self.assertEqual([59, 57], [round(TranscribeAudio._core_pitch(s.pitches)) for s in segs_late])
+
+        # Case B: unarticulated 110 ms pitch-step landing (onset=False) followed by an articulated 280 ms note
+        # on the same pitch merges cleanly so late onset peaks don't double-trigger.
+        frames_landing = tuple(
+            PitchFrame(
+                time_seconds=index * 0.01,
+                midi_pitch=55.0 if index < 25 else 53.0,
+                confidence=1.0,
+                rms=0.1,
+                onset=(index in {0, 36}),
+            )
+            for index in range(64)
+        )
+        segs_landing = TranscribeAudio._segment(
+            frames_landing, duration_seconds=0.64, min_note_seconds=0.08, preserve_short_repeats=True
+        )
+        self.assertEqual(2, len(segs_landing))
+        self.assertEqual([55, 53], [round(TranscribeAudio._core_pitch(s.pitches)) for s in segs_landing])
+
+    def test_execute_applies_calibrated_note_ends_from_pitch_track(self) -> None:
+        class CalibratedExtractor(FakePitchExtractor):
+            def extract(self, audio: AudioBuffer) -> PitchTrack:
+                base = super().extract(audio)
+                # Extend first note to legato connect (0.50s), shrink second note below min_note -> clamped
+                return PitchTrack(
+                    base.frames,
+                    base.duration_seconds,
+                    base.engine,
+                    calibrated_note_ends=(0.50, 0.85),
+                )
+
+        use_case = TranscribeAudio(FakeDecoder(), CalibratedExtractor())
+        result = use_case.execute(
+            b"audio",
+            "recording.wav",
+            TranscriptionOptions(bpm=120, ppq=480, velocity=100),
+        )
+        self.assertEqual(2, len(result.midi_notes))
+        first, second = result.midi_notes
+        self.assertEqual(96, first.start_tick)
+        self.assertEqual(480 - 96, first.duration_tick)
+        self.assertEqual(480, second.start_tick)
+        self.assertEqual(round(0.35 * 960), second.duration_tick)
+
+    def test_execute_applies_calibrated_notes_from_pitch_track(self) -> None:
+        class CalibratedNotesExtractor(FakePitchExtractor):
+            def extract(self, audio: AudioBuffer) -> PitchTrack:
+                return PitchTrack(
+                    frames=(),
+                    duration_seconds=audio.duration_seconds,
+                    engine="hti-vocal-neural-v4",
+                    calibrated_notes=((50, 0.00, 0.25), (54, 0.25, 0.60)),
+                )
+
+        result = TranscribeAudio(FakeDecoder(), CalibratedNotesExtractor()).execute(
+            b"fake", "clip.wav", TranscriptionOptions(bpm=120, ppq=480, velocity=100)
+        )
+        self.assertEqual(2, len(result.midi_notes))
+        self.assertEqual((50, 54), tuple(note.pitch for note in result.midi_notes))
+        self.assertEqual(0, result.midi_notes[0].start_tick)
+        self.assertEqual(round(0.25 * 960), result.midi_notes[0].duration_tick)
+        self.assertEqual(round(0.25 * 960), result.midi_notes[1].start_tick)
+        self.assertEqual(round(0.60 * 960) - round(0.25 * 960), result.midi_notes[1].duration_tick)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,7 @@ WORKDIR /service
 COPY pyproject.toml README.md ./
 COPY app ./app
 COPY training ./training
+COPY third_party ./third_party
 COPY artifacts/checkpoints/humtrans-max-v4-factorized ./artifacts/checkpoints/humtrans-max-v4-factorized
 RUN pip install --no-cache-dir '.[train]'
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from statistics import median
 
 from app.application.ports import AudioDecoder, PitchExtractor
@@ -25,9 +26,16 @@ class _RawSegment:
 class TranscribeAudio:
     """Turn a monophonic pitch track into the JSON note contract used by adlips."""
 
-    def __init__(self, decoder: AudioDecoder, pitch_extractor: PitchExtractor) -> None:
+    def __init__(
+        self,
+        decoder: AudioDecoder,
+        pitch_extractor: PitchExtractor,
+        *,
+        preserve_short_repeats: bool | None = None,
+    ) -> None:
         self._decoder = decoder
         self._pitch_extractor = pitch_extractor
+        self._preserve_short_repeats = preserve_short_repeats
 
     def execute(
         self,
@@ -39,7 +47,35 @@ class TranscribeAudio:
             raise ValueError("audio file is empty")
         audio = self._decoder.decode(content, filename)
         track = self._pitch_extractor.extract(audio)
-        segments = self._segment(track.frames, track.duration_seconds, options.min_note_ms / 1_000)
+        min_note_seconds = options.min_note_ms / 1_000
+        if track.calibrated_notes is not None and options.min_note_ms == 80:
+            segments = []
+            cal_notes = track.calibrated_notes
+            for idx, (pitch_int, start_seconds, end_seconds) in enumerate(cal_notes):
+                upper = (
+                    float(cal_notes[idx + 1][1])
+                    if idx + 1 < len(cal_notes)
+                    else track.duration_seconds
+                )
+                s_val = float(start_seconds)
+                e_val = max(s_val + min_note_seconds, min(upper, float(end_seconds)))
+                segments.append(_Segment(s_val, e_val, [float(pitch_int)]))
+        else:
+            segments = self._segment(
+                track.frames,
+                track.duration_seconds,
+                min_note_seconds,
+                preserve_short_repeats=self._preserve_short_repeats,
+            )
+            if track.calibrated_note_ends is not None and len(track.calibrated_note_ends) == len(segments):
+                for idx, segment in enumerate(segments):
+                    upper = (
+                        segments[idx + 1].start_seconds
+                        if idx + 1 < len(segments)
+                        else track.duration_seconds
+                    )
+                    calibrated = float(track.calibrated_note_ends[idx])
+                    segment.end_seconds = max(segment.start_seconds + min_note_seconds, min(upper, calibrated))
         notes = tuple(self._to_midi_note(segment, options) for segment in segments)
         return TranscriptionResult(
             bpm=options.bpm,
@@ -51,11 +87,20 @@ class TranscribeAudio:
 
     @staticmethod
     def _segment(
-        frames: tuple[PitchFrame, ...], duration_seconds: float, min_note_seconds: float
+        frames: tuple[PitchFrame, ...],
+        duration_seconds: float,
+        min_note_seconds: float,
+        *,
+        preserve_short_repeats: bool | None = None,
     ) -> list[_Segment]:
         confidence_threshold = 0.55
         pitch_change_threshold = 0.65
         max_unvoiced_gap = 0.07
+        preserve_repeats = (
+            preserve_short_repeats
+            if preserve_short_repeats is not None
+            else os.getenv("HTI_PRESERVE_SHORT_REPEATS", "true").lower() == "true"
+        )
         raw: list[_RawSegment] = []
         active: _RawSegment | None = None
         gap_started: float | None = None
@@ -92,6 +137,8 @@ class TranscribeAudio:
                 finish(gap_started if gap_started is not None else frame.time_seconds)
                 active = _RawSegment(frame.time_seconds, frame.time_seconds, [pitch], bool(frame.onset))
             else:
+                if preserve_repeats and frame.onset and frame.time_seconds - active.start_seconds <= 0.045:
+                    active.onset = True
                 active.pitches.append(pitch)
                 active.end_seconds = frame.time_seconds
             gap_started = None
@@ -101,7 +148,9 @@ class TranscribeAudio:
         segments: list[_Segment] = []
         for group in groups:
             TranscribeAudio._absorb_short_fragments(group, min_note_seconds)
-            merged = TranscribeAudio._merge_unarticulated_segments(group)
+            merged = TranscribeAudio._merge_unarticulated_segments(
+                group, preserve_short_repeats=preserve_repeats
+            )
             for seg in merged:
                 if seg.end_seconds - seg.start_seconds >= min_note_seconds:
                     segments.append(_Segment(seg.start_seconds, seg.end_seconds, seg.pitches))
@@ -172,8 +221,17 @@ class TranscribeAudio:
         return float(median(pitches))
 
     @staticmethod
-    def _merge_unarticulated_segments(group: list[_RawSegment]) -> list[_RawSegment]:
+    def _merge_unarticulated_segments(
+        group: list[_RawSegment],
+        *,
+        preserve_short_repeats: bool | None = None,
+    ) -> list[_RawSegment]:
         """Merge unarticulated same-pitch splits, vocal attack scoops, and brief wobbles."""
+        preserve_repeats = (
+            preserve_short_repeats
+            if preserve_short_repeats is not None
+            else os.getenv("HTI_PRESERVE_SHORT_REPEATS", "true").lower() == "true"
+        )
         merged: list[_RawSegment] = []
         for idx_s, seg in enumerate(group):
             is_last = idx_s == len(group) - 1
@@ -183,23 +241,53 @@ class TranscribeAudio:
                 curr_pitch = round(TranscribeAudio._core_pitch(seg.pitches))
                 prev_dur = prev.end_seconds - prev.start_seconds
                 curr_dur = seg.end_seconds - seg.start_seconds
-                if prev_pitch == curr_pitch and (
-                    not seg.onset
-                    or (curr_dur <= 0.125 and prev_dur >= 0.24)
-                    or (prev_dur <= 0.125 and curr_dur >= 0.24)
-                ):
-                    prev.end_seconds = seg.end_seconds
-                    prev.pitches.extend(seg.pitches)
-                    continue
-                if (
-                    is_last
-                    and curr_dur <= 0.095
-                    and prev_dur >= 0.135
-                    and abs(curr_pitch - prev_pitch) <= 3
-                ):
-                    prev.end_seconds = seg.end_seconds
-                    prev.pitches.extend([float(prev_pitch)] * len(seg.pitches))
-                    continue
+                if preserve_repeats:
+                    nxt = group[idx_s + 1] if idx_s + 1 < len(group) else None
+                    is_pre_transition = (
+                        nxt is not None
+                        and not nxt.onset
+                        and round(TranscribeAudio._core_pitch(nxt.pitches)) != curr_pitch
+                        and curr_dur <= 0.125
+                        and prev_dur >= 0.20
+                    )
+                    if prev_pitch == curr_pitch and (
+                        not seg.onset
+                        or is_pre_transition
+                        or (prev_dur <= 0.125 and curr_dur >= 0.24 and not prev.onset)
+                    ):
+                        if is_pre_transition and nxt is not None:
+                            nxt.onset = True
+                        prev.end_seconds = seg.end_seconds
+                        prev.pitches.extend(seg.pitches)
+                        continue
+                    if (
+                        not seg.onset
+                        and is_last
+                        and curr_dur <= 0.095
+                        and prev_dur >= 0.135
+                        and abs(curr_pitch - prev_pitch) <= 3
+                    ):
+                        prev.end_seconds = seg.end_seconds
+                        prev.pitches.extend([float(prev_pitch)] * len(seg.pitches))
+                        continue
+                else:
+                    if prev_pitch == curr_pitch and (
+                        not seg.onset
+                        or (curr_dur <= 0.125 and prev_dur >= 0.24)
+                        or (prev_dur <= 0.125 and curr_dur >= 0.24)
+                    ):
+                        prev.end_seconds = seg.end_seconds
+                        prev.pitches.extend(seg.pitches)
+                        continue
+                    if (
+                        is_last
+                        and curr_dur <= 0.095
+                        and prev_dur >= 0.135
+                        and abs(curr_pitch - prev_pitch) <= 3
+                    ):
+                        prev.end_seconds = seg.end_seconds
+                        prev.pitches.extend([float(prev_pitch)] * len(seg.pitches))
+                        continue
                 if not seg.onset:
                     if abs(prev_pitch - curr_pitch) == 12 and min(prev_dur, curr_dur) < 0.25:
                         prev.end_seconds = seg.end_seconds

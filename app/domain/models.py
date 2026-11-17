@@ -31,6 +31,8 @@ class PitchTrack:
     frames: tuple[PitchFrame, ...]
     duration_seconds: float
     engine: str
+    calibrated_note_ends: tuple[float, ...] | None = None
+    calibrated_notes: tuple[tuple[int, float, float], ...] | None = None
 
 
 @dataclass(frozen=True)

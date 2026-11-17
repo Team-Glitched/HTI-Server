@@ -14,6 +14,7 @@ dependencies = [
   "python-multipart>=0.0.9,<1.0",
   "numpy>=1.26,<3.0",
   "scipy>=1.12,<2.0",
+  "pyyaml>=6.0,<7.0",
 ]
 
 [project.optional-dependencies]
