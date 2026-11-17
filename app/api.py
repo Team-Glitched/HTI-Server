@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+from typing import Literal
 import os
 
 from fastapi import FastAPI, File, Form, HTTPException, Path, UploadFile
@@ -9,10 +11,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from app.application.transcribe import TranscribeAudio
-from app.domain.models import TranscriptionOptions
-from app.infrastructure.ffmpeg_audio_decoder import AudioDecodeError
+from app.domain.models import AudioBuffer, TranscriptionOptions
+from app.infrastructure.basic_pitch import BasicPitchTranscriber, BasicPitchUnavailable
+from app.infrastructure.ffmpeg_audio_decoder import AudioDecodeError, FfmpegAudioDecoder
 from app.infrastructure.file_transcription_store import FileTranscriptionStore
 
+LOGGER = logging.getLogger(__name__)
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
 
@@ -20,6 +24,10 @@ def create_app(
     transcriber: TranscribeAudio,
     store: FileTranscriptionStore,
     engine_name: str = "unknown",
+    *,
+    analysis_decoder: FfmpegAudioDecoder | None = None,
+    basic_pitch: BasicPitchTranscriber | None = None,
+    vocal_version: str | None = None,
 ) -> FastAPI:
     app = FastAPI(
         title="HTI MIDI Service",
@@ -93,6 +101,48 @@ def create_app(
         }
         await run_in_threadpool(store.save_for_clip, clipId, response)
         return response
+
+    @app.post("/api/v1/audio-analysis")
+    async def analyze_audio(
+        audio: UploadFile = File(...),
+        soundKind: Literal["HUMMING", "INSTRUMENT"] = Form(...),
+        bpm: float = Form(...),
+        ppq: int = Form(...),
+        offsetMs: int = Form(0, ge=0),
+        durationMs: int = Form(..., gt=0, le=60_050),
+    ) -> dict:
+        content = await audio.read(MAX_UPLOAD_BYTES + 1)
+        await audio.close()
+        if not content or len(content) > MAX_UPLOAD_BYTES:
+            raise HTTPException(422 if not content else 413, "오디오 파일은 25MB 이하여야 합니다.")
+        if analysis_decoder is None or (soundKind == "INSTRUMENT" and basic_pitch is None):
+            raise HTTPException(503, "오디오 분석 환경이 설정되지 않았습니다.")
+
+        def analyze() -> dict:
+            options = TranscriptionOptions(bpm=bpm, ppq=ppq)
+            decoded = analysis_decoder.decode(content, audio.filename)
+            start = round(offsetMs * decoded.sample_rate / 1000)
+            stop = start + round(durationMs * decoded.sample_rate / 1000)
+            region = decoded.samples[start:stop]
+            if not len(region):
+                raise ValueError("클립에 분석할 오디오가 없습니다.")
+            buffer = AudioBuffer(region, decoded.sample_rate, len(region) / decoded.sample_rate)
+            if soundKind == "HUMMING":
+                result = transcriber.from_audio(buffer, options)
+                engine = vocal_version or result.engine
+            else:
+                result = basic_pitch.execute(buffer, options)
+                engine = result.engine
+            return {"engineVersion": engine, **result.as_dict()}
+
+        try:
+            async with inference_semaphore:
+                return await run_in_threadpool(analyze)
+        except BasicPitchUnavailable as exception:
+            LOGGER.warning("Basic Pitch analysis failed", exc_info=True)
+            raise HTTPException(503, str(exception)) from exception
+        except ValueError as exception:
+            raise HTTPException(422, str(exception)) from exception
 
     @app.get("/api/v1/clips/{clipId}/hti-transform")
     async def download_clip_transformation(
