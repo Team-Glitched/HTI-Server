@@ -25,8 +25,28 @@ class ToeplitzLinear(nn.Conv1d):
             padding=out_features-1,
             bias=False
         )
+        self._in_features = in_features
+        self._out_features = out_features
+        self._cached_matrix: Optional[torch.Tensor] = None
+        self._cached_weight_version: Optional[int] = None
+
+    def _dense_matrix(self, dtype: torch.dtype, device: torch.device) -> torch.Tensor:
+        version = getattr(self.weight, "_version", None)
+        if (
+            self._cached_matrix is None
+            or self._cached_weight_version != version
+            or self._cached_matrix.device != device
+            or self._cached_matrix.dtype != dtype
+        ):
+            idx_i = torch.arange(self._in_features, device=device).unsqueeze(1)
+            idx_j = (self._out_features - 1) - torch.arange(self._out_features, device=device).unsqueeze(0)
+            self._cached_matrix = self.weight[0, 0, idx_i + idx_j].to(dtype=dtype).contiguous()
+            self._cached_weight_version = version
+        return self._cached_matrix
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
+        if not self.training and input.dim() == 2 and input.size(-1) == self._in_features:
+            return input @ self._dense_matrix(input.dtype, input.device)
         return super(ToeplitzLinear, self).forward(input.unsqueeze(-2)).squeeze(-2)
 
 
@@ -138,13 +158,7 @@ class Resnet1d(nn.Module):
 
         self.final_norm = nn.Softmax(dim=-1)
 
-    def forward(self, x):
-        r"""
-
-        Args:
-            x (torch.Tensor): shape (batch, channels, freq_bins)
-        """
-
+    def _forward_impl(self, x):
         # compute pitch predictions
         x = self.layernorm(x)
 
@@ -163,6 +177,19 @@ class Resnet1d(nn.Module):
         y_pred = self.fc(x)
 
         return self.final_norm(y_pred)
+
+    def forward(self, x):
+        r"""
+
+        Args:
+            x (torch.Tensor): shape (batch, channels, freq_bins)
+        """
+        if not self.training and x.size(0) > 64:
+            return torch.cat(
+                [self._forward_impl(x[start : start + 64]) for start in range(0, x.size(0), 64)],
+                dim=0,
+            )
+        return self._forward_impl(x)
 
 
 class ConfidenceClassifier(nn.Module):
@@ -247,7 +274,22 @@ class PESTO(nn.Module):
 
         x = self.crop_cqt(x)  # the CQT has to be cropped beforehand
 
-        activations = self.encoder(x)
+        if not self.training and not return_activations:
+            active = (vol > 1e-7) | (confidence >= 1e-3)
+            if not active.all():
+                out_dim = int(self.encoder.hparams["output_dim"])
+                activations = torch.full(
+                    (x.size(0), out_dim),
+                    1.0 / out_dim,
+                    dtype=x.dtype,
+                    device=x.device,
+                )
+                if active.any():
+                    activations[active] = self.encoder(x[active])
+            else:
+                activations = self.encoder(x)
+        else:
+            activations = self.encoder(x)
 
         if batch_size is None:
             confidence.squeeze_(0)

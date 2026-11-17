@@ -1,10 +1,13 @@
-# 나락락 HTI 자연 허밍 앱 적용형 품질 개선 보고서 (2026-11-17 · 1차~6차 재발음·연음 정밀 보정)
+# 나락락 HTI 자연 허밍 앱 적용형 품질 개선 보고서 (2026-11-17 · PR #1 리뷰 반영 포함)
 
-기존 작업(`HTI_HUMMING_FIX_2026_11_16.md`)이 정체됐던 근본 원인과, 잔여 반음 오차·스쿱 분할·연결음 구간 왜곡·저음/반복음 누락 원인을 **1~3차에 걸쳐** 프레임·세그먼트 단위로 추적·수정해 **사용자 직접 검수 정답 Note F1을 `79.52% → 96.55%`** 로 높였고, **4~5차**에서는 **양방향 음길이·연음 보정(`Note+Offset F1` `55.17%`)** 과 **음 수준 다중 트래커 합의(`Vocadito tune` `60.51%`, `8b40a495` `22→20`음)** 를 적용했다.
+기존 작업(`HTI_HUMMING_FIX_2026_11_16.md`)이 정체됐던 근본 원인과, 잔여 반음 오차·스쿱 분할·연결음 구간 왜곡·저음/반복음 누락 원인을 **1~3차에 걸쳐** 프레임·세그먼트 단위로 추적·수정했고, **4~6차**에서는 **양방향 음길이·연음 보정**, **음 수준 다중 트래커 합의**, **`note_rearticulation_calibration`** 을 설계·검증했다.
 
-이번 **6차 개선 (`note_rearticulation_calibration`)** 에서는 `calibrate_note_rearticulations_and_legato` 를 통해 ① `SOME` 노트 경계 + 신경망 `vprob`/RMS/flux 골짜기가 겹치는 동음 재발음 복원(`1a6396c9` `5.81s`·`8.11s`), ② `v4`·`SOME`·물리 트래커 3계통이 방향과 음정 크기를 모두 합의(`<= 0.75`반음)하는 비스쿱 멜리스마 분리, ③ 휴지 직후 짧은 `1~2`반음 상향 스쿱 병합, ④ `SOME` 교차점 신뢰도 일시 하락 구간의 유성 연음 가교를 추가했다. 그 결과 **사용자 직접 검수 정답 Note F1 `79.52% → 98.88%` (`44/45`, 정밀도 `100.00%` / 재현율 `97.78%`, `4f993c1f` `13/13`, `1a6396c9` `31/32 = 98.41%`)**, **`Note+Offset F1` `43.37% → 60.67%`**, **종료점 평균 오차 `100.9ms → 61.3ms`**, 실사용 4클립 끊긴 연음 갭 **`17 → 8`개** 로 한 단계 더 도약했다.
+저장소·Docker 이미지에 기본 포함된 **운영 기본 구성(`v4 + YIN + PESTO`, `rmvpe.pt`·`some/model.ckpt` 불포함)** 과 선택 가중치를 별도 마운트했을 때 자동 활성되는 **선택 확장 구성(`+ RMVPE + SOME`)** 의 역할과 실측 성능을 명확히 구분한다.
 
-과적합 방지를 위해 모든 규칙·임계값은 개발 분할(`User truth/tune`, `HumTrans val`, `Vocadito tune`)에서만 설계했으며, **임계값 조정에 사용하지 않은 4개 블라인드 평가군(총 118클립)** 에서도 `HumTrans test` `60.60%`(+0.05%p vs 5차), `HumTrans dev-speakers` `81.93%`(변화 0.00%p), `User check` `69.90%`(변화 0.00%p), `Vocadito check` `56.21%`(-0.19%p vs 5차, 기준선 +1.64%p)로 안정적인 일반화를 확인했다. 운영 배포·`git commit`·`git push`·체크포인트 가중치 수정은 하지 않았다.
+- **운영 기본 구성 (`v4 + YIN + PESTO`, 저장소·Docker 기본 포함)**: 4개 핵심 보정(`suppress_unvoiced_hallucinations`, `melodic_scale_calibration`, `melodic_interval_refinement`, `cue_agreement_rearticulation`)이 기본 활성화되며, `origin/main` (`v4` 단독 `User truth 21.33%`) 대비 비캐시 라이브 실행 기준 **사용자 직접 검수 정답 Note F1 `21.33% → 88.10%` (`37/45`, 정밀도 `94.87%` / 재현율 `82.22%`, `Note+Offset F1 50.00%`)**, **`User tune` `32.39% → 74.65%`**, **`User check` `51.46% → 68.93%`**, **`Dev-Speakers Blind` `81.68% → 82.11%`**, **`Vocadito tune/check` Chroma F1 `47.81%/47.24% → 57.91%/55.96%`** 를 기록한다.
+- **선택 확장 구성 (`+ RMVPE + SOME`, 외부 가중치 마운트 시 자동 활성)**: `artifacts/checkpoints/rmvpe/rmvpe.pt` 및 `artifacts/checkpoints/some/model.ckpt` 가 존재할 때 9개 전체 보정이 활성화되며, 하이브리드 `RMVPE+SOME` 기준선(`79.52%`) 대비 **사용자 직접 검수 정답 Note F1 `79.52% → 98.88%` (`44/45`, 정밀도 `100.00%` / 재현율 `97.78%`, `4f993c1f` `13/13`, `1a6396c9` `31/32 = 98.41%`)**, **`Note+Offset F1` `43.37% → 60.67%`**, **종료점 평균 오차 `100.9ms → 61.3ms`**, 실사용 4클립 끊긴 연음 갭 **`17 → 8`개** 를 달성한다.
+- **블라인드 4개 평가군 (총 118클립: `HumTrans test` 50 + `Dev-Speakers blind` 45 + `User check` 5 + `Vocadito check` 18)** 에서도 선택 확장 구성(`HumTrans test 60.26%`, `Dev-Speakers 82.22%`, `User check 69.90%`, `Vocadito check 57.01%`) 및 운영 기본 구성(`HumTrans test 59.89%`, `Dev-Speakers 82.11%`, `User check 68.93%`, `Vocadito check 55.96%`) 모두 안정적으로 동작함을 확인했다.
+- **PR #1 리뷰 후속 보완**: `<=93ms` 초단음 입력 HTTP 500 방어 및 하이브리드 `try/except` 폴백, `_calibrate_melodic_plateaus` Pass 2 반음 왕복 병합 방지(`56`케이스 붕괴 `0`건), 임의 `min_note_ms` 정합화, `PESTO` 기동 시 선로드 + Toeplitz GEMM/ResNet 청크화/`humming_input` `O(N)` 누적합/YIN 벡터화를 통한 CPU 추론 가속(`arm64` 2-thread `10s 0.784s / 30s 2.260s / 58s 4.769s`), `third_party/some/LICENSE` MIT 라이선스 명시, 단위 테스트 **`133`개** 확충을 완료했다. 체크포인트 `vocal-v4-final.pt` 가중치는 수정하지 않았다.
 
 ---
 
@@ -66,14 +69,15 @@
 
 ---
 
-## 2. 수정 요약 (모두 기본값 `True` — `RMVPE + SOME` 활성 시)
+## 2. 수정 요약 (운영 기본 `v4 + YIN + PESTO` 4종 활성 / `RMVPE + SOME` 마운트 시 9종 전체 활성)
 
 | 모듈 | 주요 변경 | 효과 |
 |---|---|---|
-| [`models.py`](../app/domain/models.py) & [`transcribe.py`](../app/application/transcribe.py) | `PitchTrack.calibrated_note_ends`(4차) · `PitchTrack.calibrated_notes`(5~6차) 추가 및 `TranscribeAudio.execute` 안전 클램프(`min_note_ms == 80` 시 직접 매핑, 그 외 기존 분할기 폴백) | 기존 API·신뢰성 100% 하위 호환 + 노트 분리/병합 정확 전달 |
-| [`acoustic_pitch_refiner.py`](../app/infrastructure/acoustic_pitch_refiner.py) | `calibrate_note_boundaries`(4차) · `calibrate_note_pitches_and_scoops`(5차) · **`_fold_post_rest_scoops` / `_plateau_split_stats` / `calibrate_note_rearticulations_and_legato`(6차)** | `User truth` **`98.88%`** (`P=100%`), `Note+Offset F1` **`60.67%`**, `VocTune` **`60.73%`** |
-| [`acoustic_pitch_refiner.py`](../app/infrastructure/acoustic_pitch_refiner.py) | `detect_cue_agreement_rearticulations`: `"vdip"` 제5단서(2차) + `causal_rearticulation`(3차) | 가짜 여분음 `0`개 유지 |
-| [`neural_pitch_extractor.py`](../app/infrastructure/neural_pitch_extractor.py) | 9개 개선 옵션(1~5차 8개 + **`note_rearticulation_calibration`**) 기본 활성화(`HTI_*` 토글) 및 **`raw_v4_midi` 사전 보존** | 비교(`8018`)·앱(`8000`)·오프라인 리플레이(`eval_app_ready.py`) 100% 일치 |
+| [`models.py`](../app/domain/models.py), [`ports.py`](../app/application/ports.py), [`yin_pitch_extractor.py`](../app/infrastructure/yin_pitch_extractor.py), [`transcribe.py`](../app/application/transcribe.py) | `PitchTrack.calibrated_note_ends` · `calibrated_notes` · `calibrated_min_note_seconds` 추가 및 `min_note_seconds` 동적 전달(`options.min_note_ms != 80` 포함 모든 임의 설정 지원) | 기존 API·신뢰성 100% 하위 호환 + 노트 분리/병합 및 임의 최소 음길이 정확 반영 |
+| [`acoustic_pitch_refiner.py`](../app/infrastructure/acoustic_pitch_refiner.py) | `extract_pesto_track`/`rmvpe`/`some` `<=2048`/`1024` 샘플 짧은 입력 가드, `_calibrate_melodic_plateaus` Pass 2 내부 마진·폭 제한 강화(반음 왕복 보존), 4~6차 음표 보정(`calibrate_note_boundaries`, `calibrate_note_pitches_and_scoops`, `calibrate_note_rearticulations_and_legato`) | 초단음 HTTP 500 제거, `[64,65]*3`·엘리제를 위하여·`56`케이스 반음 왕복 붕괴 `0`건, 확장 구성 `User truth` **`98.88%`** (`P=100%`) |
+| [`neural_pitch_extractor.py`](../app/infrastructure/neural_pitch_extractor.py) | `_resolve_flag` 기반 핵심 4종 기본 `True` + `RMVPE/SOME` 5종 `has_multi` 연동, `__init__` 시 `_warmup_hybrid_models()` PESTO 선로드, `_MIN_HYBRID_SAMPLES = 2_049` 가드 및 하이브리드 `try/except` v4 폴백, 불필요한 `inspect.signature`/`getattr` 정리 | 첫 요청 모델 로드 지연 제거, 운영 기본(`v4+YIN+PESTO`) `88.10%`, 짧은 오디오·예외 안전 폴백 |
+| [`third_party/pesto/model.py`](../third_party/pesto/model.py), [`humming_input.py`](../app/infrastructure/humming_input.py), [`periodicity.py`](../training/periodicity.py), [`hybrid.py`](../training/hybrid.py) | `ToeplitzLinear` 캐시 행렬곱, `Resnet1d` 64프레임 청크화, 평가 모드 무음 프레임 인코더 스킵, `_moving_mean_same` `O(N)` 누적합, `centered_rms`/256청크 FFT YIN 벡터화 | 수치 오차 `0.00e+00`/`<1e-12` 유지하면서 `10s/30s/58s` CPU 추론 **`0.78s / 2.26s / 4.77s`** (`arm64` 2-thread) 가속 |
+| [`third_party/some/LICENSE`](../third_party/some/LICENSE), [`pyproject.toml`](../pyproject.toml), [`docs/HTI_QUIET_HUMMING.md`](HTI_QUIET_HUMMING.md) | SOME MIT 라이선스·출처 명시 및 패키지 데이터 등록, 조용한 입력 정규화 기본값(`true`) 문서 정합화 | 라이선스 투명성 확보 및 환경변수 기본값 문서 일치 |
 
 ---
 
@@ -124,27 +128,47 @@
 - 문제 클립 (`user_45clips` 718 → 784 → **787**음): `8b40a495` **`20`음 유지** (`[58, 53, 50, 49, 49, 51, 50, 50, 53, 45, 48, 47, 46, 47, 45, 45, 43, 45, 54, 53]`), `1a6396c9` `29→31`음, `ce5a6a85` `19`음, `1b4259c9` `6`음(`max 57`), `e451bf38` `13`음(`max 53`), `ede3eb25` `32`음(`min 44`), `3d24ad84` `30`음, `dc0b6578` `13`음(`13/13` 0 extra).
 - **클립별 승률 (5차 → 6차)**: `HumTrans val` **1개 개선 / 0개 회귀** (`+4.96%p`), `HumTrans test`(블라인드) **1개 개선 / 0개 회귀** (`+4.50%p`), `HumTrans dev-speakers`(블라인드) **45/45 불변 (`0.00%p`)**, `Vocadito tune` **3개 개선 / 1개 회귀** (`min -0.63%p`, `max +2.67%p`), `Vocadito check`(블라인드) **2개 개선 / 2개 회귀** (`min -3.49%p`, `max +0.80%p`).
 
-### 3-3. 합성 회귀 방어 및 CPU 추론 속도 (비캐시 실측, `torch.set_num_threads(2)`)
+### 3-3. 운영 기본 (`v4 + YIN + PESTO`) vs 선택 확장 (`+ RMVPE + SOME`) 비교
 
-| 항목 | Baseline | **6차 (현재 기본값)** |
-|---|---|---|
-| 무음 (`2.0s`) / 백색 잡음 (`2.0s`, σ=`1e-3`) | 0음 / 0음 | **0음 / 0음** |
-| 단일 사인 `220Hz` / 비브라토(`±0.25st`) / 진폭 떨림(`0.68`) | 1음(`57`) / 1음(`57`) / 1음(`57`) | **1음(`57`) / 1음(`57`) / 1음(`57`)** |
-| `4f993c1f` (`7.06s`) 비캐시 3회 평균 CPU 시간 | 1.421s (RTF 0.201) | **1.384s (RTF 0.196, `13`음)** |
-| `1a6396c9` (`9.78s`) 비캐시 3회 평균 CPU 시간 | 2.191s (RTF 0.224) | **2.307s (RTF 0.236, `31`음)** |
-| `8b40a495` (`5.46s`) 비캐시 3회 평균 CPU 시간 | 1.308s (RTF 0.240) | **1.156s (RTF 0.212, `20`음)** |
-| 단위 테스트 (`unittest discover -s tests`) | 102개 통과 | **127개 통과 (0 failures)** |
+| 지표 / 분할 | `origin/main` (`v4` 단독) | **운영 기본 (`v4+YIN+PESTO`, Docker 기본)** | **선택 확장 (`+RMVPE+SOME`, 외부 가중치 마운트)** |
+|---|---|---|---|
+| `User truth` Note F1@0.20s (`4f+1a`, `45`음) | 21.33% (`8/45`) | **88.10%** (`37/45`, P `94.87%` / R `82.22%`) | **98.88%** (`44/45`, P `100.00%` / R `97.78%`) |
+| `User truth` F1@0.12s / Note+Offset F1 | 18.67% / 8.00% | **80.95% / 50.00%** | **92.13% / 60.67%** |
+| `User truth` Onset / Offset MAE | 53.3ms / 111.1ms | **37.1ms / 85.2ms** | **41.6ms / 61.3ms** |
+| `User tune` (`71`음) / `User check` (`103`음) | 32.39% / 51.46% | **74.65% / 68.93%** | **74.65% / 69.90%** |
+| `HumTrans val` (50클립) / `test` Blind (50클립) Chroma F1 | 72.52% / 60.12% | **72.05% / 59.89%** | **72.95% / 60.26%** |
+| `HumTrans dev-speakers` Blind (45클립) Chroma F1 | 81.68% | **82.11%** | **82.22%** |
+| `Vocadito tune` (22) / `check` Blind (18) Chroma F1 | 47.81% / 47.24% | **57.91% / 55.96%** | **60.89% / 57.01%** |
+
+---
+
+### 3-4. 합성 회귀 방어 및 CPU 추론 속도 (`arm64` Mac 비캐시 3회 평균 · `PESTO` 기동 시 선로드)
+
+| 항목 | `origin/main` (`v4` 단독) | **운영 기본 (`v4+YIN+PESTO`)** | **선택 확장 (`+RMVPE+SOME`)** |
+|---|---|---|---|
+| 초단음 `60ms` WAV (`<= 2,048` 샘플) | `200 OK` (`0`음) | **`200 OK` (`0`음, 500 미발생)** | **`200 OK` (`0`음)** |
+| `[64,65]*3` / 엘리제를 위하여(9음) / `[60,61,60,61,60]` | 옥타브 튐·반음 붕괴 | **전음 정확 일치 (`6/6`, `9/9`, `5/5`)** | **전음 정확 일치** |
+| 반음 왕복 56케이스 (`MIDI 43..70` ±1) | — | **단일음 붕괴 `0/56` (`53/56` 정확, 평균 `5.02`음)** | — |
+| 도레미 `10 / 30 / 60`음 | 전음 +12 옥타브 튐 | **`10/10` · `30/30` · `60/60` 정확 일치** | — |
+| 무음 (`2.0s`) / 백색 잡음 (`2.0s`, σ=`1e-3`) | `0음 / 0음` | **`0음 / 0음`** | **`0음 / 0음`** |
+| CPU (`10s / 30s / 58s`, `1`스레드 평균) | 0.109s / 0.284s / 0.501s | **1.047s / 3.166s / 5.506s (RTF 0.095)** | — |
+| CPU (`10s / 30s / 58s`, `2`스레드 평균) | 0.127s / 0.236s / 0.469s | **0.784s / 2.260s / 4.769s (RTF 0.082)** | — |
+| CPU (`10s / 30s / 58s`, 기본 4스레드 평균) | 0.125s / 0.486s / 0.462s | **0.942s / 2.056s / 4.737s (RTF 0.082)** | — |
+| 확장 실음원 `4f(7.06s)` / `1a(9.78s)` / `8b(5.46s)` (`2`스레드) | — | — | **1.486s / 2.125s / 1.345s** |
+| 단위 테스트 (`unittest discover -s tests`) | — | **133개 (RMVPE/SOME 부재 시 131 통과 · 2 skipped)** | **133개 전체 통과 (0 failures)** |
+
+> 참고: 위 지연 시간은 로컬 `arm64` Mac 기준 실측이므로, 실제 배포 대상인 `linux/amd64` 컨테이너에서도 스테이징 파드 배포 후 동일 길이 스모크 측정을 권장한다.
 
 ---
 
 ## 4. 실행 중인 로컬 비교 · 앱 테스트 서버 및 재현
 
 1. **원본 · 개선 버전 비교 UI + 직접 녹음/정답 편집**: `http://127.0.0.1:8018/test` (`../outputs/hti-test/fable/server.py`)
-2. **앱 API 계약 동일 로컬 테스트 서버 (6차 개선 기본값 적용)**: `http://127.0.0.1:8000/test` (`../outputs/hti-test/server.py`)
-- 라이브 HTTP 계약 검증 완료 (`4f993c1f` `13`음, `1a6396c9` `31`음, `3e1f02dd` `29`음, `8b40a495` `20`음 — `8018/fixed == 8000 == app-ready-eval.json`, `diagnostics.engine == "hti-vocal-neural-v4"`).
-- **환경변수 토글 (`RMVPE + SOME` 사용 시 모두 기본 `true`)**:
-  `HTI_CONSENSUS_VOICING_RESCUE`, `HTI_SUPPRESS_UNVOICED_HALLUCINATIONS`, `HTI_MELODIC_SCALE_CALIBRATION`, `HTI_MELODIC_INTERVAL_REFINEMENT`, `HTI_CUE_AGREEMENT_REARTICULATION`, `HTI_PRESERVE_SHORT_REPEATS`, `HTI_NOTE_BOUNDARY_CALIBRATION`, `HTI_NOTE_LEVEL_CALIBRATION`, **`HTI_NOTE_REARTICULATION_CALIBRATION`**
-- **롤백**: `HTI_NOTE_REARTICULATION_CALIBRATION=false` 설정 또는 `../outputs/hti-test/backup-2026-11-17-round6/hashes.json` 복원
+2. **앱 API 계약 동일 로컬 테스트 서버**: `http://127.0.0.1:8000/test` (`../outputs/hti-test/server.py`, `diagnostics.engine == "hti-vocal-neural-v4"`)
+- **환경변수 토글**:
+  - **핵심 4종 (기본 `true`)**: `HTI_SUPPRESS_UNVOICED_HALLUCINATIONS`, `HTI_MELODIC_SCALE_CALIBRATION`, `HTI_MELODIC_INTERVAL_REFINEMENT`, `HTI_CUE_AGREEMENT_REARTICULATION`
+  - **확장 5종 (`RMVPE + SOME` 모두 가용 시 기본 `true`, 그 외 `false`)**: `HTI_CONSENSUS_VOICING_RESCUE`, `HTI_PRESERVE_SHORT_REPEATS`, `HTI_NOTE_BOUNDARY_CALIBRATION`, `HTI_NOTE_LEVEL_CALIBRATION`, `HTI_NOTE_REARTICULATION_CALIBRATION`
+- **롤백**: `HTI_HYBRID_REFINEMENT=false` 또는 개별 `HTI_*` 비활성화, 또는 `../outputs/hti-test/backup-2026-11-17-pr1-review/` 복원
 - **재현**:
   ```bash
   python -m unittest discover -s tests -v

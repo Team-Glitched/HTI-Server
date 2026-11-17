@@ -934,15 +934,21 @@ def _calibrate_melodic_plateaus(
             c_vals = [
                 plateaus[x][4] for x in grp if abs(plateaus[x][4] - plateaus[x][2]) <= 0.85
             ]
+            p_lo_cand, p_hi_cand = min(p_vals), max(p_vals)
+            lo_cs = [plateaus[x][4] for x in grp if plateaus[x][2] == p_lo_cand]
+            hi_cs = [plateaus[x][4] for x in grp if plateaus[x][2] == p_hi_cand]
             if (
                 len(set(p_vals)) == 2
                 and len(c_vals) == len(grp)
-                and (max(c_vals) - min(c_vals) <= 1.10)
+                # Only collapse when continuous F0 hovers near the shared half-semitone
+                # boundary rather than singing two distinct semitone targets.
+                and (max(c_vals) - min(c_vals) <= 0.42)
+                and all((p_lo_cand + 0.20) <= cv <= (p_hi_cand - 0.20) for cv in c_vals)
+                and abs(float(np.mean(hi_cs)) - float(np.mean(lo_cs))) <= 0.35
             ):
                 med_c = float(np.median(c_vals))
-                p_lo, p_hi = min(p_vals), max(p_vals)
-                target_p = p_hi if med_c >= (p_lo + 0.38) else p_lo
-                other_p = p_lo if target_p == p_hi else p_hi
+                target_p = p_hi_cand if med_c >= (p_lo_cand + 0.38) else p_lo_cand
+                other_p = p_lo_cand if target_p == p_hi_cand else p_hi_cand
                 stabilized_pedals[other_p] = target_p
                 for x in grp:
                     plateaus[x][2] = target_p
@@ -3160,7 +3166,7 @@ def extract_pesto_track(
 
     arr = np.asarray(samples, dtype=np.float32)
     peak = float(np.max(np.abs(arr))) if len(arr) > 0 else 0.0
-    if peak < 5e-4:
+    if peak < 5e-4 or len(arr) <= 2_048:
         return np.full(frame_count, np.nan, dtype=np.float32), np.zeros(frame_count, dtype=np.float32)
 
     ckpt = Path(checkpoint_path) if checkpoint_path is not None else _DEFAULT_PESTO_CHECKPOINT
@@ -3172,6 +3178,16 @@ def extract_pesto_track(
     step_size_ms = float(hop_length) * 1000.0 / float(sample_rate)
     pesto_device = "cpu" if device == "auto" else device
     model = _load_cached_pesto_model(str(ckpt.resolve()), step_size_ms, int(sample_rate), pesto_device)
+    max_pad = max(
+        (
+            cqt.conv.padding[0]
+            for cqt in model.preprocessor.hcqt_kernels.cqt_kernels
+            if hasattr(cqt, "conv") and hasattr(cqt.conv, "padding")
+        ),
+        default=2_048,
+    )
+    if len(arr) <= max_pad:
+        return np.full(frame_count, np.nan, dtype=np.float32), np.zeros(frame_count, dtype=np.float32)
 
     tensor = torch.from_numpy(arr).float().unsqueeze(0).to(pesto_device)
     with torch.inference_mode():
@@ -3248,7 +3264,7 @@ def extract_rmvpe_track(
     arr = np.asarray(samples, dtype=np.float32)
     peak = float(np.max(np.abs(arr))) if len(arr) > 0 else 0.0
     ckpt = Path(checkpoint_path) if checkpoint_path is not None else _DEFAULT_RMVPE_CHECKPOINT
-    if peak < 5e-4 or not ckpt.is_file():
+    if peak < 5e-4 or len(arr) < 1_024 or not ckpt.is_file():
         nan_track = np.full(frame_count, np.nan, dtype=np.float32)
         zero_track = np.zeros(frame_count, dtype=np.float32)
         return nan_track, zero_track, zero_track.copy()
@@ -3316,7 +3332,7 @@ def extract_some_track(
     arr = np.asarray(samples, dtype=np.float32)
     peak = float(np.max(np.abs(arr))) if len(arr) > 0 else 0.0
     ckpt = Path(checkpoint_path) if checkpoint_path is not None else _DEFAULT_SOME_CHECKPOINT
-    if peak < 5e-4 or not ckpt.is_file():
+    if peak < 5e-4 or len(arr) < 1_024 or not ckpt.is_file():
         nan_track = np.full(frame_count, np.nan, dtype=np.float32)
         zero_track = np.zeros(frame_count, dtype=np.float32)
         return nan_track, zero_track, zero_track.copy()

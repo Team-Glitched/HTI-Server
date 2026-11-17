@@ -33,6 +33,7 @@ class PitchTrack:
     engine: str
     calibrated_note_ends: tuple[float, ...] | None = None
     calibrated_notes: tuple[tuple[int, float, float], ...] | None = None
+    calibrated_min_note_seconds: float | None = None
 
 
 @dataclass(frozen=True)

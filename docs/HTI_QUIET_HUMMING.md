@@ -4,7 +4,7 @@
 
 `normalize_quiet_humming`은 작은 소리에서도 높은 주기성이 지속되는 입력에만 최대 16배의 이득을 적용한다. 음량이 이미 충분하거나 매우 작은 잡음, 짧은 소리에는 적용하지 않는다. 표본 구간 최소 3개 및 절반 이상에서 YIN 주기성 신뢰도 0.9 이상을 요구하며, 피크가 0.95를 넘지 않도록 이득을 제한한다. 모델 가중치는 바꾸지 않았다.
 
-`NeuralPitchExtractor(normalize_quiet_input=True)`로 켜는 실험 기능이다. 기본값은 False이며, 로컬 녹음 비교 화면의 현재 모델에서만 활성화했다. 기존 v4 비교는 음향 보정과 입력 보강 모두 끈다. 후처리 옵션은 인스턴스별로 분리한다.
+`NeuralPitchExtractor(normalize_quiet_input=True)`로 켜는 기능이며, 현재 서버 기본값은 활성화(`app/main.py`의 `HTI_NORMALIZE_QUIET_INPUT` 기본값 `"true"`)다. 끄려면 `HTI_NORMALIZE_QUIET_INPUT=false` 또는 `NeuralPitchExtractor(..., normalize_quiet_input=False)`를 전달한다. 후처리 옵션은 인스턴스별로 분리한다.
 
 ## 평가 결과와 한계
 

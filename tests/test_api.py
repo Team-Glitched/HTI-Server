@@ -1,12 +1,19 @@
+import io
+import shutil
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 
+import numpy as np
 from fastapi.testclient import TestClient
 
 from app.api import create_app
+from app.application.transcribe import TranscribeAudio
 from app.domain.models import MidiNote, TranscriptionResult
+from app.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
 from app.infrastructure.file_transcription_store import FileTranscriptionStore
+from app.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
 
 
 class FakeTranscriber:
@@ -81,6 +88,45 @@ class ApiTest(unittest.TestCase):
         self.assertEqual("hti-midi-service", response.json()["service"])
         self.assertEqual("fake", response.json()["engine"])
         self.assertIn("{clipId}", response.json()["transformEndpoint"])
+
+    def test_short_60ms_wav_through_real_transcribe_pipeline_returns_200_never_500(self) -> None:
+        ckpt = (
+            Path(__file__).resolve().parents[1]
+            / "artifacts"
+            / "checkpoints"
+            / "humtrans-max-v4-factorized"
+            / "vocal-v4-final.pt"
+        )
+        if shutil.which("ffmpeg") is None or not ckpt.is_file():
+            self.skipTest("ffmpeg and vocal-v4-final.pt required")
+
+        sr = 22_050
+        t = np.arange(int(0.06 * sr), dtype=np.float32) / float(sr)
+        pcm = np.clip(np.round(0.25 * np.sin(2.0 * np.pi * 220.0 * t) * 32_767.0), -32_768, 32_767).astype("<i2")
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sr)
+            wf.writeframes(pcm.tobytes())
+
+        extractor = NeuralPitchExtractor(ckpt, device="cpu", use_rmvpe=False, use_some=False)
+        client = TestClient(
+            create_app(
+                TranscribeAudio(FfmpegAudioDecoder(), extractor),
+                FileTranscriptionStore(Path(self.temporary.name) / "real_results"),
+                extractor.name,
+            )
+        )
+        response = client.post(
+            "/api/v1/clips/77/hti-transform",
+            files={"audio": ("short_60ms.wav", buf.getvalue(), "audio/wav")},
+            data={"bpm": "120", "ppq": "480", "velocity": "100"},
+        )
+        self.assertEqual(200, response.status_code)
+        payload = response.json()
+        self.assertEqual("COMPLETED", payload["status"])
+        self.assertEqual("hti-vocal-neural-v4", payload["diagnostics"]["engine"])
 
 
 if __name__ == "__main__":

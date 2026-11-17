@@ -46,9 +46,16 @@ class TranscribeAudio:
         if not content:
             raise ValueError("audio file is empty")
         audio = self._decoder.decode(content, filename)
-        track = self._pitch_extractor.extract(audio)
         min_note_seconds = options.min_note_ms / 1_000
-        if track.calibrated_notes is not None and options.min_note_ms == 80:
+        try:
+            track = self._pitch_extractor.extract(audio, min_note_seconds=min_note_seconds)
+        except TypeError:
+            track = self._pitch_extractor.extract(audio)
+        calibration_matches_min_note = (
+            track.calibrated_min_note_seconds is None
+            or abs(track.calibrated_min_note_seconds - min_note_seconds) <= 1e-4
+        )
+        if track.calibrated_notes is not None and calibration_matches_min_note:
             segments = []
             cal_notes = track.calibrated_notes
             for idx, (pitch_int, start_seconds, end_seconds) in enumerate(cal_notes):
@@ -67,7 +74,11 @@ class TranscribeAudio:
                 min_note_seconds,
                 preserve_short_repeats=self._preserve_short_repeats,
             )
-            if track.calibrated_note_ends is not None and len(track.calibrated_note_ends) == len(segments):
+            if (
+                track.calibrated_note_ends is not None
+                and calibration_matches_min_note
+                and len(track.calibrated_note_ends) == len(segments)
+            ):
                 for idx, segment in enumerate(segments):
                     upper = (
                         segments[idx + 1].start_seconds

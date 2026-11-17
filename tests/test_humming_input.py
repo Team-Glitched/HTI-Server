@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from app.infrastructure.humming_input import normalize_quiet_humming
+from app.infrastructure.humming_input import _moving_mean_same, normalize_quiet_humming
 
 class QuietHummingTests(unittest.TestCase):
     def tone(self, amplitude, seconds=1):
@@ -34,3 +34,12 @@ class QuietHummingTests(unittest.TestCase):
         rng=np.random.default_rng(7)
         noise=(env*rng.normal(0.0,0.4,size=sr*3)).astype(np.float32)
         np.testing.assert_array_equal(noise,normalize_quiet_humming(noise,sr))
+
+    def test_moving_mean_same_matches_numpy_convolve_across_window_parities(self):
+        rng = np.random.default_rng(99)
+        for length in (17, 250, 4096):
+            arr = rng.normal(size=length).astype(np.float64)
+            for win in (5, 6, 7, 120, 640):
+                ref = np.convolve(arr, np.ones(win, dtype=np.float64) / win, mode="same")
+                got = _moving_mean_same(arr, win)
+                np.testing.assert_allclose(got, ref, atol=1e-11, rtol=1e-11)

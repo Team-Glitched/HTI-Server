@@ -9,11 +9,13 @@ from app.infrastructure.acoustic_pitch_refiner import (
     calibrate_note_boundaries,
     calibrate_note_pitches_and_scoops,
     calibrate_note_rearticulations_and_legato,
+    default_pesto_checkpoint_path,
     default_rmvpe_checkpoint_path,
     default_some_checkpoint_path,
     detect_acoustic_rearticulations,
     estimate_dynamic_tuning_curve,
     estimate_tuning_offset,
+    extract_pesto_track,
     extract_rmvpe_track,
     extract_some_track,
     fuse_acoustic_estimators,
@@ -468,6 +470,10 @@ class HybridAcousticRefinerTests(unittest.TestCase):
         self.assertNotIn(47 - midi_min, set(int(v) for v in refined))
         self.assertTrue(np.all(refined == (59 - midi_min)))
 
+    @unittest.skipUnless(
+        default_rmvpe_checkpoint_path().is_file(),
+        "Optional RMVPE checkpoint not present",
+    )
     def test_extract_rmvpe_track_aligns_sine_wave_frames(self) -> None:
         self.assertTrue(default_rmvpe_checkpoint_path().is_file())
         sr = 22_050
@@ -485,6 +491,10 @@ class HybridAcousticRefinerTests(unittest.TestCase):
         self.assertGreaterEqual(len(finite), frame_count // 2)
         self.assertAlmostEqual(57.0, float(np.median(finite)), delta=0.5)
 
+    @unittest.skipUnless(
+        default_some_checkpoint_path().is_file(),
+        "Optional SOME checkpoint not present",
+    )
     def test_extract_some_track_returns_aligned_tracks_and_ignores_silence(self) -> None:
         self.assertTrue(default_some_checkpoint_path().is_file())
         sr = 22_050
@@ -1004,6 +1014,9 @@ class AppReadyRefinerSafetyTests(unittest.TestCase):
         ext.melodic_interval_refinement = None
         ext.cue_agreement_rearticulation = None
         ext.anchor_measured_pitch = None
+        ext.note_boundary_calibration = None
+        ext.note_level_calibration = None
+        ext.note_rearticulation_calibration = None
 
         import functools
 
@@ -1061,6 +1074,21 @@ class AppReadyRefinerSafetyTests(unittest.TestCase):
             self.assertFalse(captured_refine[-1].get("melodic_scale_calibration", False))
             self.assertFalse(captured_refine[-1].get("melodic_interval_refinement", False))
             self.assertEqual(1, len(captured_cue))
+
+            # Production default (v4 + YIN + PESTO without RMVPE/SOME checkpoints):
+            ext.consensus_voicing_rescue = None
+            ext.suppress_unvoiced_hallucinations = None
+            ext.melodic_scale_calibration = None
+            ext.melodic_interval_refinement = None
+            ext.cue_agreement_rearticulation = None
+            ext.use_rmvpe = False
+            ext.use_some = False
+            ext.extract(buf)
+            self.assertFalse(captured_refine[-1].get("consensus_voicing_rescue", False))
+            self.assertTrue(captured_refine[-1].get("suppress_unvoiced_hallucinations"))
+            self.assertTrue(captured_refine[-1].get("melodic_scale_calibration"))
+            self.assertTrue(captured_refine[-1].get("melodic_interval_refinement"))
+            self.assertEqual(2, len(captured_cue))
 
     def test_wide_neural_tuning_offset_recovers_flat_singing_without_circular_sign_flip(self):
         # Hummer singing -0.62 semitones flat of v4's intended MIDI notes (48, 50, 52, 55):
@@ -1712,3 +1740,116 @@ class AppReadyRefinerSafetyTests(unittest.TestCase):
             [(45, 0.10, 0.51), (48, 0.51, 0.75)],
             [(p, round(s, 2), round(e, 2)) for p, s, e in out],
         )
+
+    def test_extract_pesto_rmvpe_some_return_safe_empty_on_short_audio_and_missing_checkpoints(self) -> None:
+        sr = 22_050
+        hop = 256
+        short_60ms = (0.25 * np.sin(2.0 * np.pi * 220.0 * np.arange(1_323, dtype=np.float32) / sr)).astype(np.float32)
+        boundary_93ms = (0.25 * np.sin(2.0 * np.pi * 220.0 * np.arange(2_048, dtype=np.float32) / sr)).astype(np.float32)
+        for wav in (short_60ms, boundary_93ms):
+            fc = 1 + len(wav) // hop
+            pm, pc = extract_pesto_track(wav, sr, fc, hop, device="cpu")
+            self.assertEqual(fc, len(pm))
+            self.assertFalse(np.isfinite(pm).any())
+            self.assertTrue(np.all(pc == 0.0))
+
+        normal = (0.25 * np.sin(2.0 * np.pi * 220.0 * np.arange(8_192, dtype=np.float32) / sr)).astype(np.float32)
+        missing = default_pesto_checkpoint_path().parent / "__missing_ckpt__.pt"
+        for fn in (extract_rmvpe_track, extract_some_track):
+            m, c, aux = fn(normal, sr, 33, hop, device="cpu", checkpoint_path=missing)
+            self.assertEqual(33, len(m))
+            self.assertFalse(np.isfinite(m).any())
+            self.assertTrue(np.all(c == 0.0))
+            self.assertTrue(np.all(aux == 0.0))
+
+    def test_neural_pitch_extractor_skips_hybrid_under_93ms_and_falls_back_on_refiner_error(self) -> None:
+        from pathlib import Path
+        import torch
+        import app.infrastructure.neural_pitch_extractor as npe
+        from app.domain.models import AudioBuffer
+
+        ext = npe.NeuralPitchExtractor.__new__(npe.NeuralPitchExtractor)
+        ext._torch = torch
+        ext.device = "cpu"
+        ext.config = npe.TrainingConfig(sample_rate=22_050, hop_length=256, n_fft=2048, n_mels=64, midi_min=36, midi_max=84)
+        ext.decoder_config = npe.SequenceDecoderConfig(pitch_smoothing_frames=1, voicing_smoothing_frames=1, voicing_threshold=0.5)
+        ext.voicing_refiner = None
+        ext.octave_fusion = None
+        ext.onset_threshold = 0.5
+        ext.hybrid_refinement = True
+        ext.low_register_refinement = False
+        ext.normalize_quiet_input = False
+        ext.use_rmvpe = False
+        ext.use_some = False
+        ext.absorb_approach_slides = False
+        ext.consensus_voicing_rescue = None
+        ext.suppress_unvoiced_hallucinations = None
+        ext.melodic_scale_calibration = None
+        ext.melodic_interval_refinement = None
+        ext.cue_agreement_rearticulation = None
+        ext.anchor_measured_pitch = None
+        ext.note_boundary_calibration = None
+        ext.note_level_calibration = None
+        ext.note_rearticulation_calibration = None
+        ext.name = "hti-vocal-neural-v4"
+
+        def dummy_model(tensor):
+            nf = tensor.shape[1]
+            p_logits = torch.full((1, nf, 49), -10.0)
+            p_logits[:, :, 24] = 10.0  # MIDI 60
+            v_logits = torch.full((1, nf), 5.0)
+            o_logits = torch.full((1, nf), -5.0)
+            o_logits[:, 0] = 5.0
+            return p_logits, v_logits, o_logits
+
+        ext.model = dummy_model
+        # 60ms short audio (1,323 samples <= 2,048): must succeed via v4 without calling PESTO.
+        short_buf = AudioBuffer(samples=(0.15,) * 1_323, sample_rate=22_050, duration_seconds=0.06)
+        with patch.object(
+            npe,
+            "extract_normalized_acoustic_tracks",
+            side_effect=AssertionError("PESTO should be skipped below 2049 samples"),
+        ):
+            track_short = ext.extract(short_buf)
+        self.assertGreater(len(track_short.frames), 0)
+        self.assertTrue(all(round(f.midi_pitch) == 60 for f in track_short.frames if f.midi_pitch is not None))
+
+        # Longer audio where hybrid refinement raises unexpectedly: must fall back cleanly to v4.
+        long_buf = AudioBuffer(samples=(0.15,) * 4_410, sample_rate=22_050, duration_seconds=0.20)
+        fake_ckpt = Path(__file__)
+        with (
+            patch.object(npe, "default_pesto_checkpoint_path", return_value=fake_ckpt),
+            patch.object(npe, "extract_normalized_acoustic_tracks", side_effect=RuntimeError("boom")),
+        ):
+            track_fb = ext.extract(long_buf)
+        self.assertGreater(len(track_fb.frames), 0)
+        self.assertIsNone(track_fb.calibrated_notes)
+        self.assertIsNone(track_fb.calibrated_note_ends)
+        self.assertTrue(all(round(f.midi_pitch) == 60 for f in track_fb.frames if f.midi_pitch is not None))
+
+    def test_pedal_jitter_preserves_true_semitone_alternation_and_fur_elise(self) -> None:
+        midi_min = 36
+        # Pure alternation [60, 61, 60, 61, 60] and [64, 65]x3 must never collapse into one note.
+        for seq in ([60, 61, 60, 61, 60], [64, 65, 64, 65, 64, 65], [64, 63, 64, 63, 64, 59, 62, 60, 57]):
+            pitches = np.repeat(seq, 18)
+            acoustic = pitches.astype(np.float32)
+            result = (pitches - midi_min).astype(int)
+            n = len(result)
+            onsets = np.zeros(n, dtype=bool)
+            onsets[::18] = True
+            _calibrate_melodic_plateaus(
+                result=result,
+                detected=np.ones(n, dtype=bool),
+                onsets=onsets,
+                yin=acoustic,
+                yin_conf=np.full(n, 0.95, dtype=np.float32),
+                pesto=acoustic,
+                pesto_conf=np.full(n, 0.95, dtype=np.float32),
+                midi_min=midi_min,
+                max_idx=48,
+                tuning_offset=0.0,
+                melodic_scale_calibration=True,
+                melodic_interval_refinement=True,
+            )
+            recovered = [int(result[i * 18] + midi_min) for i in range(len(seq))]
+            self.assertEqual(seq, recovered)

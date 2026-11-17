@@ -4,6 +4,22 @@ import numpy as np
 from app.infrastructure.yin_pitch_extractor import YinPitchExtractor
 
 
+def _moving_mean_same(values: np.ndarray, window: int) -> np.ndarray:
+    """Exact O(N) equivalent of np.convolve(values, np.ones(window)/window, mode='same')."""
+    arr = np.asarray(values, dtype=np.float64)
+    if arr.size == 0 or window <= 1:
+        return arr.copy()
+    if arr.size < window:
+        kernel = np.ones(window, dtype=np.float64) / float(window)
+        return np.convolve(arr, kernel, mode="same")
+    prefix = np.concatenate(([0.0], np.cumsum(arr, dtype=np.float64)))
+    left_pad = (window - 1) // 2
+    idx = np.arange(arr.size)
+    hi = np.minimum(arr.size, idx + left_pad + 1)
+    lo = np.maximum(0, idx + left_pad + 1 - window)
+    return (prefix[hi] - prefix[lo]) / float(window)
+
+
 def _level_agc_dynamic_drop(
     signal: np.ndarray,
     sample_rate: int,
@@ -15,8 +31,7 @@ def _level_agc_dynamic_drop(
     if signal.size < win * 4:
         return signal
     sq = np.square(signal, dtype=np.float64)
-    kernel = np.ones(win, dtype=np.float64) / win
-    local_rms = np.sqrt(np.convolve(sq, kernel, mode="same") + 1e-12).astype(np.float32)
+    local_rms = np.sqrt(np.maximum(0.0, _moving_mean_same(sq, win)) + 1e-12).astype(np.float32)
     p95 = float(np.percentile(local_rms, 95))
     rms_thresh = max(0.008, p95 * 0.07)
     voiced_mask = local_rms >= rms_thresh
@@ -66,8 +81,7 @@ def _level_agc_dynamic_drop(
         1.0,
     ).astype(np.float32)
     smooth_win = max(320, int(round(0.10 * sample_rate)))
-    s_kernel = np.ones(smooth_win, dtype=np.float32) / smooth_win
-    smooth_gain = np.convolve(raw_gain, s_kernel, mode="same")
+    smooth_gain = _moving_mean_same(raw_gain, smooth_win).astype(np.float32)
     leveled = signal * smooth_gain
     l_peak = float(np.max(np.abs(leveled)))
     if l_peak > peak_limit:

@@ -12,5 +12,5 @@ class AudioDecoder(Protocol):
 class PitchExtractor(Protocol):
     name: str
 
-    def extract(self, audio: AudioBuffer) -> PitchTrack: ...
+    def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack: ...
 

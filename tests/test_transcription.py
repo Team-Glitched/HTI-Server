@@ -315,6 +315,52 @@ class TranscribeAudioTest(unittest.TestCase):
         self.assertEqual(round(0.25 * 960), result.midi_notes[1].start_tick)
         self.assertEqual(round(0.60 * 960) - round(0.25 * 960), result.midi_notes[1].duration_tick)
 
+    def test_execute_respects_arbitrary_min_note_ms_with_calibrated_notes(self) -> None:
+        seen_min_notes: list[float] = []
+
+        class DynamicCalibratedExtractor(FakePitchExtractor):
+            def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack:
+                seen_min_notes.append(min_note_seconds)
+                base = super().extract(audio)
+                return PitchTrack(
+                    frames=base.frames,
+                    duration_seconds=audio.duration_seconds,
+                    engine="hti-vocal-neural-v4",
+                    calibrated_notes=((50, 0.00, 0.05), (54, 0.25, 0.60)),
+                    calibrated_min_note_seconds=min_note_seconds,
+                )
+
+        use_case = TranscribeAudio(FakeDecoder(), DynamicCalibratedExtractor())
+        for min_ms in (79, 80, 81, 120):
+            res = use_case.execute(
+                b"fake",
+                "clip.wav",
+                TranscriptionOptions(bpm=120, ppq=480, velocity=100, min_note_ms=min_ms),
+            )
+            self.assertEqual((50, 54), tuple(n.pitch for n in res.midi_notes))
+            self.assertEqual(round(min_ms * 960 / 1000), res.midi_notes[0].duration_tick)
+        self.assertEqual([0.079, 0.080, 0.081, 0.120], seen_min_notes)
+
+        # If an extractor returns calibration stamped for a different min_note_seconds,
+        # TranscribeAudio ignores the mismatched calibration and runs _segment directly.
+        class MismatchedExtractor(FakePitchExtractor):
+            def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack:
+                base = super().extract(audio)
+                return PitchTrack(
+                    frames=base.frames,
+                    duration_seconds=audio.duration_seconds,
+                    engine="hti-vocal-neural-v4",
+                    calibrated_notes=((40, 0.00, 0.90),),
+                    calibrated_min_note_seconds=0.08,
+                )
+
+        mismatch_res = TranscribeAudio(FakeDecoder(), MismatchedExtractor()).execute(
+            b"fake",
+            "clip.wav",
+            TranscriptionOptions(bpm=120, ppq=480, min_note_ms=120),
+        )
+        self.assertEqual((60, 64), tuple(n.pitch for n in mismatch_res.midi_notes))
+
 
 if __name__ == "__main__":
     unittest.main()
