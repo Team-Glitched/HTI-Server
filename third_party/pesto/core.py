@@ -3,8 +3,15 @@ import warnings
 from typing import Optional, Sequence, Tuple, Union
 
 import torch
-import torchaudio
-from tqdm import tqdm
+try:
+    import torchaudio
+except ImportError:
+    torchaudio = None
+
+try:
+    from tqdm import tqdm
+except ImportError:
+    tqdm = None
 
 from .loader import load_model
 from .model import PESTO
@@ -118,15 +125,19 @@ def predict_from_files(
         gpu = -1
     device = torch.device(f"cuda:{gpu:d}" if gpu >= 0 else "cpu")
 
+    if torchaudio is None:
+        raise RuntimeError("torchaudio is required for predict_from_files")
+
     # define model
     model = load_model(model_name, step_size=step_size).to(device)
     model.reduction = reduction
 
-    pbar = tqdm(audio_files)
+    pbar = tqdm(audio_files) if tqdm is not None else audio_files
 
     with torch.inference_mode():  # here the purpose is to write results in disk, so there is no point storing gradients
         for file in pbar:
-            pbar.set_description(file)
+            if tqdm is not None:
+                pbar.set_description(file)
 
             # load audio file
             try:

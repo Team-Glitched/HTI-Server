@@ -34,7 +34,12 @@ def _build_pitch_extractor():
     try:
         from app.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
 
-        return NeuralPitchExtractor(checkpoint)
+        return NeuralPitchExtractor(
+            checkpoint,
+            normalize_quiet_input=(
+                os.getenv("HTI_NORMALIZE_QUIET_INPUT", "true").lower() == "true"
+            ),
+        )
     except Exception as exc:
         allow_fallback = os.getenv("HTI_ALLOW_YIN_FALLBACK", "false").lower() in {
             "1",

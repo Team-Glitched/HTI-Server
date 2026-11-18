@@ -70,6 +70,7 @@ def create_app(
         quantize: int = Form(0),
         min_note_ms: int = Form(80),
         soundKind: Literal["AUTO", "HUMMING", "INSTRUMENT"] = Form("HUMMING"),
+        enhance: str = Form("auto"),
     ) -> dict:
         content = await audio.read(MAX_UPLOAD_BYTES + 1)
         await audio.close()
@@ -84,6 +85,7 @@ def create_app(
                 velocity=velocity,
                 quantize=quantize,
                 min_note_ms=min_note_ms,
+                enhance=enhance,
             )
             async with inference_semaphore:
                 def convert():

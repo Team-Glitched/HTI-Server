@@ -1,0 +1,508 @@
+{
+  "experiment": "humtrans-acoustic-v4-output-heads",
+  "status": "research-only-not-deployed",
+  "checkpoint": {
+    "path": "artifacts/checkpoints/humtrans-acoustic-v4/vocal-v4-acoustic.pt",
+    "bytes": 1513225,
+    "sha256": "bb49739ed3469cf7880a01ea8a8e5cd0d4dc2ac9dcff1e9084fca9210ec7af2e"
+  },
+  "originalCheckpoint": {
+    "path": "artifacts/checkpoints/humtrans-max-v4-factorized/vocal-v4-final.pt",
+    "sha256": "5b2c27a2bd93833984cdd30a81de992f194a2a1fac6a9d6e471caf17845ee888"
+  },
+  "training": {
+    "clips": 300,
+    "validationClips": 50,
+    "testClips": 50,
+    "pitchFrames": 103163,
+    "voicingFramesIncludingSyntheticNegatives": 111984,
+    "frozenBackbone": true,
+    "trainableModules": [
+      "pitch_head",
+      "chroma_head",
+      "octave_head",
+      "voicing_head"
+    ],
+    "supervision": "train-only pYIN/PESTO consensus acoustic pseudo-labels",
+    "selection": {
+      "checkpoint": "acoustic-heads-reg-0.001.pt",
+      "regularization": 0.001,
+      "validation": {
+        "M": {
+          "pitch": 0.6236228813559322,
+          "recall": 0.7655720338983051,
+          "fpr": 0.15052235687421647
+        },
+        "F": {
+          "pitch": 0.8227228659803333,
+          "recall": 0.8579936291029961,
+          "fpr": 0.1443215848882746
+        },
+        "overallFpr": 0.14791495132464766
+      },
+      "decoder": {
+        "pitchSmoothingFrames": 3,
+        "voicingSmoothingFrames": 3,
+        "voicingThreshold": 0.65,
+        "voicingOffThreshold": 0.55,
+        "periodicityThreshold": 0.9,
+        "periodicityBypassThreshold": 0.95,
+        "rmsDbMargin": 0.0,
+        "noiseFloorPercentile": 20.0,
+        "minVoicedFrames": 5,
+        "minRms": 0.0001,
+        "minPeriodicity": 0.35
+      },
+      "eligible": true,
+      "score": 0.8293035978510156
+    }
+  },
+  "runtime": {
+    "HTI_PITCH_ENGINE": "neural",
+    "HTI_ALLOW_YIN_FALLBACK": "false",
+    "HTI_HYBRID_REFINEMENT": "false",
+    "HTI_LOW_REGISTER_REFINEMENT": "false",
+    "HTI_NORMALIZE_QUIET_INPUT": "false",
+    "HTI_MODEL_PATH": "artifacts/checkpoints/humtrans-acoustic-v4/vocal-v4-acoustic.pt",
+    "evaluationDevice": "cpu"
+  },
+  "test": {
+    "baseline": {
+      "metrics": {
+        "original": {
+          "all": {
+            "counts": {
+              "frames": 61763,
+              "referenceVoiced": 40014,
+              "referenceUnvoiced": 21749,
+              "correctPitch": 21582,
+              "correctChroma": 24555,
+              "octaveErrors": 2973,
+              "tp": 35013,
+              "fp": 3161,
+              "fn": 5001
+            },
+            "pitchAccuracy": 0.5393612235717499,
+            "chromaAccuracy": 0.6136602189233769,
+            "octaveErrorRate": 0.07429899535162693,
+            "voicingPrecision": 0.9171949494420286,
+            "voicingRecall": 0.875018743439796,
+            "voicingF1": 0.8956105796285875,
+            "falsePositiveRate": 0.14534001563290266,
+            "overallAccuracy": 0.650389391707009
+          },
+          "M": {
+            "counts": {
+              "frames": 30971,
+              "referenceVoiced": 18711,
+              "referenceUnvoiced": 12260,
+              "correctPitch": 6990,
+              "correctChroma": 8704,
+              "octaveErrors": 1714,
+              "tp": 14863,
+              "fp": 1488,
+              "fn": 3848
+            },
+            "pitchAccuracy": 0.3735770402437069,
+            "chromaAccuracy": 0.4651809096253541,
+            "octaveErrorRate": 0.09160386938164716,
+            "voicingPrecision": 0.9089963916580026,
+            "voicingRecall": 0.7943455721233499,
+            "voicingF1": 0.8478124465233016,
+            "falsePositiveRate": 0.12137030995106037,
+            "overallAccuracy": 0.5735042459074619
+          },
+          "F": {
+            "counts": {
+              "frames": 30792,
+              "referenceVoiced": 21303,
+              "referenceUnvoiced": 9489,
+              "correctPitch": 14592,
+              "correctChroma": 15851,
+              "octaveErrors": 1259,
+              "tp": 20150,
+              "fp": 1673,
+              "fn": 1153
+            },
+            "pitchAccuracy": 0.6849739473313617,
+            "chromaAccuracy": 0.7440736046566211,
+            "octaveErrorRate": 0.059099657325259354,
+            "voicingPrecision": 0.9233377629106906,
+            "voicingRecall": 0.9458761676759142,
+            "voicingF1": 0.9344710847284701,
+            "falsePositiveRate": 0.17630941089682792,
+            "overallAccuracy": 0.7277214861002858
+          }
+        },
+        "pitch-and-timing": {
+          "all": {
+            "counts": {
+              "frames": 61763,
+              "referenceVoiced": 40821,
+              "referenceUnvoiced": 20942,
+              "correctPitch": 21537,
+              "correctChroma": 28747,
+              "octaveErrors": 7210,
+              "tp": 34049,
+              "fp": 4125,
+              "fn": 6772
+            },
+            "pitchAccuracy": 0.5275960902476666,
+            "chromaAccuracy": 0.7042208667107617,
+            "octaveErrorRate": 0.17662477646309496,
+            "voicingPrecision": 0.8919421595850578,
+            "voicingRecall": 0.834104994978075,
+            "voicingF1": 0.8620545604152161,
+            "falsePositiveRate": 0.19697259096552383,
+            "overallAccuracy": 0.6209866748700679
+          },
+          "M": {
+            "counts": {
+              "frames": 30971,
+              "referenceVoiced": 18587,
+              "referenceUnvoiced": 12384,
+              "correctPitch": 3499,
+              "correctChroma": 10708,
+              "octaveErrors": 7209,
+              "tp": 14286,
+              "fp": 2065,
+              "fn": 4301
+            },
+            "pitchAccuracy": 0.1882498520471297,
+            "chromaAccuracy": 0.5761015763705816,
+            "octaveErrorRate": 0.3878517243234519,
+            "voicingPrecision": 0.8737080300899027,
+            "voicingRecall": 0.768601710873191,
+            "voicingF1": 0.8177915164004809,
+            "falsePositiveRate": 0.16674741602067183,
+            "overallAccuracy": 0.4461593103225598
+          },
+          "F": {
+            "counts": {
+              "frames": 30792,
+              "referenceVoiced": 22234,
+              "referenceUnvoiced": 8558,
+              "correctPitch": 18038,
+              "correctChroma": 18039,
+              "octaveErrors": 1,
+              "tp": 19763,
+              "fp": 2060,
+              "fn": 2471
+            },
+            "pitchAccuracy": 0.811280021588558,
+            "chromaAccuracy": 0.8113249977511918,
+            "octaveErrorRate": 4.4976162633804086e-05,
+            "voicingPrecision": 0.9056041790771204,
+            "voicingRecall": 0.88886390213187,
+            "voicingF1": 0.8971559570556324,
+            "falsePositiveRate": 0.24071044636597336,
+            "overallAccuracy": 0.7968303455442972
+          }
+        }
+      },
+      "inferenceSeconds": 9.802366206946317,
+      "audioSeconds": 716.8184580498867,
+      "silenceNoiseProbes": [
+        {
+          "seconds": 1.7,
+          "noiseRms": 0,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 1.7,
+          "noiseRms": 0.0003,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 1.7,
+          "noiseRms": 0.003,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 1.7,
+          "noiseRms": 0.03,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 3.3,
+          "noiseRms": 0,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 3.3,
+          "noiseRms": 0.0003,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 3.3,
+          "noiseRms": 0.003,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 3.3,
+          "noiseRms": 0.03,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 5.1,
+          "noiseRms": 0,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 5.1,
+          "noiseRms": 0.0003,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 5.1,
+          "noiseRms": 0.003,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 5.1,
+          "noiseRms": 0.03,
+          "voicedFrames": 0,
+          "noteCount": 0
+        }
+      ]
+    },
+    "trained": {
+      "metrics": {
+        "original": {
+          "all": {
+            "counts": {
+              "frames": 61763,
+              "referenceVoiced": 40014,
+              "referenceUnvoiced": 21749,
+              "correctPitch": 15108,
+              "correctChroma": 21060,
+              "octaveErrors": 5952,
+              "tp": 31260,
+              "fp": 2959,
+              "fn": 8754
+            },
+            "pitchAccuracy": 0.37756785125206177,
+            "chromaAccuracy": 0.5263157894736842,
+            "octaveErrorRate": 0.14874793822162244,
+            "voicingPrecision": 0.9135275724012976,
+            "voicingRecall": 0.7812265707002549,
+            "voicingF1": 0.8422130319399728,
+            "falsePositiveRate": 0.1360522322865419,
+            "overallAccuracy": 0.548839920340657
+          },
+          "M": {
+            "counts": {
+              "frames": 30971,
+              "referenceVoiced": 18711,
+              "referenceUnvoiced": 12260,
+              "correctPitch": 1917,
+              "correctChroma": 6667,
+              "octaveErrors": 4750,
+              "tp": 12286,
+              "fp": 1280,
+              "fn": 6425
+            },
+            "pitchAccuracy": 0.10245310245310245,
+            "chromaAccuracy": 0.35631446742557854,
+            "octaveErrorRate": 0.2538613649724761,
+            "voicingPrecision": 0.9056464691139614,
+            "voicingRecall": 0.6566191010635455,
+            "voicingF1": 0.7612851256312545,
+            "falsePositiveRate": 0.10440456769983687,
+            "overallAccuracy": 0.41642181395499017
+          },
+          "F": {
+            "counts": {
+              "frames": 30792,
+              "referenceVoiced": 21303,
+              "referenceUnvoiced": 9489,
+              "correctPitch": 13191,
+              "correctChroma": 14393,
+              "octaveErrors": 1202,
+              "tp": 18974,
+              "fp": 1679,
+              "fn": 2329
+            },
+            "pitchAccuracy": 0.6192085621743416,
+            "chromaAccuracy": 0.6756325400178379,
+            "octaveErrorRate": 0.056423977843496224,
+            "voicingPrecision": 0.9187043044594005,
+            "voicingRecall": 0.8906726752100643,
+            "voicingF1": 0.904471350939079,
+            "falsePositiveRate": 0.17694172199388766,
+            "overallAccuracy": 0.682027799428423
+          }
+        },
+        "pitch-and-timing": {
+          "all": {
+            "counts": {
+              "frames": 61763,
+              "referenceVoiced": 40821,
+              "referenceUnvoiced": 20942,
+              "correctPitch": 26988,
+              "correctChroma": 27785,
+              "octaveErrors": 797,
+              "tp": 31074,
+              "fp": 3145,
+              "fn": 9747
+            },
+            "pitchAccuracy": 0.6611303005805835,
+            "chromaAccuracy": 0.6806545650523015,
+            "octaveErrorRate": 0.019524264471717987,
+            "voicingPrecision": 0.9080919956749175,
+            "voicingRecall": 0.761225839641361,
+            "voicingF1": 0.8281982942430703,
+            "falsePositiveRate": 0.1501766784452297,
+            "overallAccuracy": 0.7251105030519891
+          },
+          "M": {
+            "counts": {
+              "frames": 30971,
+              "referenceVoiced": 18587,
+              "referenceUnvoiced": 12384,
+              "correctPitch": 9342,
+              "correctChroma": 10130,
+              "octaveErrors": 788,
+              "tp": 12165,
+              "fp": 1401,
+              "fn": 6422
+            },
+            "pitchAccuracy": 0.5026093506214021,
+            "chromaAccuracy": 0.545004573088718,
+            "octaveErrorRate": 0.04239522246731586,
+            "voicingPrecision": 0.8967271118973905,
+            "voicingRecall": 0.6544896971001237,
+            "voicingF1": 0.7566945541629085,
+            "falsePositiveRate": 0.11312984496124032,
+            "overallAccuracy": 0.6562590810758452
+          },
+          "F": {
+            "counts": {
+              "frames": 30792,
+              "referenceVoiced": 22234,
+              "referenceUnvoiced": 8558,
+              "correctPitch": 17646,
+              "correctChroma": 17655,
+              "octaveErrors": 9,
+              "tp": 18909,
+              "fp": 1744,
+              "fn": 3325
+            },
+            "pitchAccuracy": 0.7936493658361069,
+            "chromaAccuracy": 0.794054151299811,
+            "octaveErrorRate": 0.00040478546370423675,
+            "voicingPrecision": 0.9155570619280492,
+            "voicingRecall": 0.8504542592426014,
+            "voicingF1": 0.8818056753794856,
+            "falsePositiveRate": 0.20378593129235803,
+            "overallAccuracy": 0.7943621719927254
+          }
+        }
+      },
+      "inferenceSeconds": 11.935954996093642,
+      "audioSeconds": 716.8184580498867,
+      "silenceNoiseProbes": [
+        {
+          "seconds": 1.7,
+          "noiseRms": 0,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 1.7,
+          "noiseRms": 0.0003,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 1.7,
+          "noiseRms": 0.003,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 1.7,
+          "noiseRms": 0.03,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 3.3,
+          "noiseRms": 0,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 3.3,
+          "noiseRms": 0.0003,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 3.3,
+          "noiseRms": 0.003,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 3.3,
+          "noiseRms": 0.03,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 5.1,
+          "noiseRms": 0,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 5.1,
+          "noiseRms": 0.0003,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 5.1,
+          "noiseRms": 0.003,
+          "voicedFrames": 0,
+          "noteCount": 0
+        },
+        {
+          "seconds": 5.1,
+          "noiseRms": 0.03,
+          "voicedFrames": 0,
+          "noteCount": 0
+        }
+      ]
+    }
+  },
+  "target": {
+    "malePitchAtLeast": 0.5,
+    "overallSilenceFprAtMost": 0.175
+  },
+  "achieved": {
+    "malePitch": true,
+    "overallSilenceFpr": true,
+    "femalePitchWithin2pp": true
+  },
+  "caveats": [
+    "Provisional acoustic pseudo-labels; not independently human-verified accuracy.",
+    "All 50 test clips and all uncertain reference notes included.",
+    "Test contains one male and one female speaker; pretraining/song leakage not ruled out.",
+    "Inference disables hybrid, low-register correction and quiet-input normalization; server defaults are not replaced."
+  ],
+  "license": "HumTrans CC-BY-NC-4.0; noncommercial research/evaluation; verify upstream teacher-model terms before redistribution or commercial use",
+  "localDetailedReport": "artifacts/exports/exp/acoustic-v4-training/test-evaluation.json"
+}

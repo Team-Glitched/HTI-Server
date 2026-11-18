@@ -28,7 +28,14 @@ class YinPitchExtractor:
         self.yin_threshold = yin_threshold
         self.silence_rms = silence_rms
 
-    def extract(self, audio: AudioBuffer) -> PitchTrack:
+    def extract(
+        self,
+        audio: AudioBuffer,
+        *,
+        min_note_seconds: float = 0.08,
+        enhance: str | None = None,
+    ) -> PitchTrack:
+        del min_note_seconds, enhance
         samples = np.asarray(audio.samples, dtype=np.float32)
         if samples.ndim != 1:
             raise ValueError("pitch extractor expects mono audio")

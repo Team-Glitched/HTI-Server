@@ -1,0 +1,969 @@
+{
+  "generatedAt": "2026-11-17T16:17:57.030530+00:00",
+  "results": {
+    "v4_prod": {
+      "label": "v4_prod",
+      "checkpoint": "vocal-v4-final.pt",
+      "mode": "production",
+      "syntheticGuards": {
+        "passed": 5,
+        "total": 5,
+        "cases": [
+          {
+            "name": "silence",
+            "expectedPitches": [],
+            "gotPitches": [],
+            "passed": true
+          },
+          {
+            "name": "white_noise_-30dB",
+            "expectedPitches": [],
+            "gotPitches": [],
+            "passed": true
+          },
+          {
+            "name": "pink_hum_noise_-26dB",
+            "expectedPitches": [],
+            "gotPitches": [],
+            "passed": true
+          },
+          {
+            "name": "sine_220hz_A3",
+            "expectedPitches": [
+              57
+            ],
+            "gotPitches": [
+              57
+            ],
+            "passed": true
+          },
+          {
+            "name": "vibrato_220hz_A3",
+            "expectedPitches": [
+              57
+            ],
+            "gotPitches": [
+              57
+            ],
+            "passed": true
+          }
+        ]
+      },
+      "userTruth": {
+        "name": "UserTruth(4f+1a)",
+        "clips": 2,
+        "rawFramePitchAccPct": 19.23,
+        "rawOctaveErrPct": 62.51,
+        "e2eFramePitchAccPct": 77.23,
+        "e2eOctaveErrPct": 0.0,
+        "noteF1_020Pct": 94.12,
+        "noteOffsetF1_020Pct": 51.76,
+        "refNotes": 45,
+        "predNotes": 40,
+        "hits": 40
+      },
+      "devSpeakersBlind": {
+        "name": "HumTrans-DevSpeakers-Blind",
+        "clips": 5,
+        "rawFramePitchAccPct": 59.48,
+        "rawOctaveErrPct": 2.69,
+        "e2eFramePitchAccPct": 0.78,
+        "e2eOctaveErrPct": 54.94,
+        "noteF1_020Pct": 0.52,
+        "noteOffsetF1_020Pct": 0.0,
+        "refNotes": 176,
+        "predNotes": 208,
+        "hits": 1
+      },
+      "vocaditoBlind": {
+        "name": "Vocadito-Blind",
+        "clips": 40,
+        "rawFramePitchAccPct": 39.32,
+        "rawOctaveErrPct": 43.66,
+        "e2eFramePitchAccPct": 63.3,
+        "e2eOctaveErrPct": 1.32,
+        "noteF1_020Pct": 56.56,
+        "noteOffsetF1_020Pct": 42.69,
+        "refNotes": 2237,
+        "predNotes": 1801,
+        "hits": 1142
+      },
+      "userUnseen11_17": {
+        "clips": 15,
+        "rawNeuralWithin1stPct": 41.68,
+        "e2ePhysConsensusPct": 84.48,
+        "shortFragmentRatePct": 25.87,
+        "totalNotes": 433,
+        "perClip": [
+          {
+            "id": "5d6df1ea",
+            "notes": 24,
+            "shortUnder130ms": 4,
+            "rawNeuralWithin1stPct": 75.3,
+            "e2ePhysConsensusPct": 91.7
+          },
+          {
+            "id": "68e0453d",
+            "notes": 24,
+            "shortUnder130ms": 7,
+            "rawNeuralWithin1stPct": 56.6,
+            "e2ePhysConsensusPct": 87.5
+          },
+          {
+            "id": "880deca1",
+            "notes": 30,
+            "shortUnder130ms": 6,
+            "rawNeuralWithin1stPct": 34.0,
+            "e2ePhysConsensusPct": 83.3
+          },
+          {
+            "id": "8b435e35",
+            "notes": 30,
+            "shortUnder130ms": 6,
+            "rawNeuralWithin1stPct": 46.1,
+            "e2ePhysConsensusPct": 76.7
+          },
+          {
+            "id": "84b812f2",
+            "notes": 30,
+            "shortUnder130ms": 8,
+            "rawNeuralWithin1stPct": 55.7,
+            "e2ePhysConsensusPct": 80.0
+          },
+          {
+            "id": "50a6159e",
+            "notes": 37,
+            "shortUnder130ms": 15,
+            "rawNeuralWithin1stPct": 49.9,
+            "e2ePhysConsensusPct": 83.8
+          },
+          {
+            "id": "e3c1b45b",
+            "notes": 34,
+            "shortUnder130ms": 8,
+            "rawNeuralWithin1stPct": 44.3,
+            "e2ePhysConsensusPct": 94.1
+          },
+          {
+            "id": "cfc46d7d",
+            "notes": 36,
+            "shortUnder130ms": 13,
+            "rawNeuralWithin1stPct": 60.0,
+            "e2ePhysConsensusPct": 91.7
+          },
+          {
+            "id": "835a3666",
+            "notes": 25,
+            "shortUnder130ms": 6,
+            "rawNeuralWithin1stPct": 51.2,
+            "e2ePhysConsensusPct": 72.0
+          },
+          {
+            "id": "8ef35cf5",
+            "notes": 35,
+            "shortUnder130ms": 10,
+            "rawNeuralWithin1stPct": 17.4,
+            "e2ePhysConsensusPct": 77.1
+          },
+          {
+            "id": "fa1a385d",
+            "notes": 30,
+            "shortUnder130ms": 5,
+            "rawNeuralWithin1stPct": 14.6,
+            "e2ePhysConsensusPct": 86.7
+          },
+          {
+            "id": "9f073103",
+            "notes": 7,
+            "shortUnder130ms": 0,
+            "rawNeuralWithin1stPct": 45.3,
+            "e2ePhysConsensusPct": 85.7
+          },
+          {
+            "id": "7c0e5b8e",
+            "notes": 17,
+            "shortUnder130ms": 0,
+            "rawNeuralWithin1stPct": 32.6,
+            "e2ePhysConsensusPct": 64.7
+          },
+          {
+            "id": "a5a0c725",
+            "notes": 39,
+            "shortUnder130ms": 15,
+            "rawNeuralWithin1stPct": 22.5,
+            "e2ePhysConsensusPct": 92.3
+          },
+          {
+            "id": "4f3b2785",
+            "notes": 35,
+            "shortUnder130ms": 9,
+            "rawNeuralWithin1stPct": 19.7,
+            "e2ePhysConsensusPct": 100.0
+          }
+        ]
+      },
+      "mir_qbsh_unseen_test": {
+        "name": "MIR-QBSH-Unseen",
+        "clips": 122,
+        "rawFramePitchAccPct": 33.16,
+        "rawOctaveErrPct": 41.68,
+        "e2eFramePitchAccPct": 73.27,
+        "e2eOctaveErrPct": 0.17,
+        "noteF1_020Pct": 65.81,
+        "noteOffsetF1_020Pct": 44.91,
+        "refNotes": 2923,
+        "predNotes": 2131,
+        "hits": 1663
+      },
+      "gtsinger_unseen_test": {
+        "name": "GTSinger-Unseen",
+        "clips": 90,
+        "rawFramePitchAccPct": 21.03,
+        "rawOctaveErrPct": 65.23,
+        "e2eFramePitchAccPct": 63.18,
+        "e2eOctaveErrPct": 0.14,
+        "noteF1_020Pct": 56.98,
+        "noteOffsetF1_020Pct": 35.98,
+        "refNotes": 1059,
+        "predNotes": 1426,
+        "hits": 708
+      },
+      "humtrans_unseen_test": {
+        "name": "HumTrans-OctFixed-Unseen",
+        "clips": 103,
+        "rawFramePitchAccPct": 79.39,
+        "rawOctaveErrPct": 6.74,
+        "e2eFramePitchAccPct": 83.33,
+        "e2eOctaveErrPct": 0.07,
+        "noteF1_020Pct": 82.09,
+        "noteOffsetF1_020Pct": 74.96,
+        "refNotes": 2783,
+        "predNotes": 2857,
+        "hits": 2315
+      }
+    },
+    "v4_ext": {
+      "label": "v4_ext",
+      "checkpoint": "vocal-v4-final.pt",
+      "mode": "extended",
+      "syntheticGuards": {
+        "passed": 5,
+        "total": 5,
+        "cases": [
+          {
+            "name": "silence",
+            "expectedPitches": [],
+            "gotPitches": [],
+            "passed": true
+          },
+          {
+            "name": "white_noise_-30dB",
+            "expectedPitches": [],
+            "gotPitches": [],
+            "passed": true
+          },
+          {
+            "name": "pink_hum_noise_-26dB",
+            "expectedPitches": [],
+            "gotPitches": [],
+            "passed": true
+          },
+          {
+            "name": "sine_220hz_A3",
+            "expectedPitches": [
+              57
+            ],
+            "gotPitches": [
+              57
+            ],
+            "passed": true
+          },
+          {
+            "name": "vibrato_220hz_A3",
+            "expectedPitches": [
+              57
+            ],
+            "gotPitches": [
+              57
+            ],
+            "passed": true
+          }
+        ]
+      },
+      "userTruth": {
+        "name": "UserTruth(4f+1a)",
+        "clips": 2,
+        "rawFramePitchAccPct": 19.23,
+        "rawOctaveErrPct": 62.51,
+        "e2eFramePitchAccPct": 77.23,
+        "e2eOctaveErrPct": 0.0,
+        "noteF1_020Pct": 98.88,
+        "noteOffsetF1_020Pct": 60.67,
+        "refNotes": 45,
+        "predNotes": 44,
+        "hits": 44
+      },
+      "devSpeakersBlind": {
+        "name": "HumTrans-DevSpeakers-Blind",
+        "clips": 5,
+        "rawFramePitchAccPct": 59.48,
+        "rawOctaveErrPct": 2.69,
+        "e2eFramePitchAccPct": 0.78,
+        "e2eOctaveErrPct": 54.94,
+        "noteF1_020Pct": 0.52,
+        "noteOffsetF1_020Pct": 0.0,
+        "refNotes": 176,
+        "predNotes": 212,
+        "hits": 1
+      },
+      "vocaditoBlind": {
+        "name": "Vocadito-Blind",
+        "clips": 40,
+        "rawFramePitchAccPct": 39.32,
+        "rawOctaveErrPct": 43.66,
+        "e2eFramePitchAccPct": 63.3,
+        "e2eOctaveErrPct": 1.32,
+        "noteF1_020Pct": 59.02,
+        "noteOffsetF1_020Pct": 45.81,
+        "refNotes": 2237,
+        "predNotes": 1867,
+        "hits": 1211
+      },
+      "userUnseen11_17": {
+        "clips": 15,
+        "rawNeuralWithin1stPct": 41.68,
+        "e2ePhysConsensusPct": 84.75,
+        "shortFragmentRatePct": 24.5,
+        "totalNotes": 453,
+        "perClip": [
+          {
+            "id": "5d6df1ea",
+            "notes": 25,
+            "shortUnder130ms": 5,
+            "rawNeuralWithin1stPct": 75.3,
+            "e2ePhysConsensusPct": 92.0
+          },
+          {
+            "id": "68e0453d",
+            "notes": 25,
+            "shortUnder130ms": 6,
+            "rawNeuralWithin1stPct": 56.6,
+            "e2ePhysConsensusPct": 84.0
+          },
+          {
+            "id": "880deca1",
+            "notes": 29,
+            "shortUnder130ms": 3,
+            "rawNeuralWithin1stPct": 34.0,
+            "e2ePhysConsensusPct": 82.8
+          },
+          {
+            "id": "8b435e35",
+            "notes": 30,
+            "shortUnder130ms": 6,
+            "rawNeuralWithin1stPct": 46.1,
+            "e2ePhysConsensusPct": 80.0
+          },
+          {
+            "id": "84b812f2",
+            "notes": 31,
+            "shortUnder130ms": 9,
+            "rawNeuralWithin1stPct": 55.7,
+            "e2ePhysConsensusPct": 83.9
+          },
+          {
+            "id": "50a6159e",
+            "notes": 39,
+            "shortUnder130ms": 12,
+            "rawNeuralWithin1stPct": 49.9,
+            "e2ePhysConsensusPct": 87.2
+          },
+          {
+            "id": "e3c1b45b",
+            "notes": 36,
+            "shortUnder130ms": 8,
+            "rawNeuralWithin1stPct": 44.3,
+            "e2ePhysConsensusPct": 94.4
+          },
+          {
+            "id": "cfc46d7d",
+            "notes": 39,
+            "shortUnder130ms": 13,
+            "rawNeuralWithin1stPct": 60.0,
+            "e2ePhysConsensusPct": 84.6
+          },
+          {
+            "id": "835a3666",
+            "notes": 27,
+            "shortUnder130ms": 8,
+            "rawNeuralWithin1stPct": 51.2,
+            "e2ePhysConsensusPct": 70.4
+          },
+          {
+            "id": "8ef35cf5",
+            "notes": 38,
+            "shortUnder130ms": 10,
+            "rawNeuralWithin1stPct": 17.4,
+            "e2ePhysConsensusPct": 76.3
+          },
+          {
+            "id": "fa1a385d",
+            "notes": 31,
+            "shortUnder130ms": 6,
+            "rawNeuralWithin1stPct": 14.6,
+            "e2ePhysConsensusPct": 90.3
+          },
+          {
+            "id": "9f073103",
+            "notes": 8,
+            "shortUnder130ms": 1,
+            "rawNeuralWithin1stPct": 45.3,
+            "e2ePhysConsensusPct": 87.5
+          },
+          {
+            "id": "7c0e5b8e",
+            "notes": 19,
+            "shortUnder130ms": 2,
+            "rawNeuralWithin1stPct": 32.6,
+            "e2ePhysConsensusPct": 63.2
+          },
+          {
+            "id": "a5a0c725",
+            "notes": 39,
+            "shortUnder130ms": 12,
+            "rawNeuralWithin1stPct": 22.5,
+            "e2ePhysConsensusPct": 97.4
+          },
+          {
+            "id": "4f3b2785",
+            "notes": 37,
+            "shortUnder130ms": 10,
+            "rawNeuralWithin1stPct": 19.7,
+            "e2ePhysConsensusPct": 97.3
+          }
+        ]
+      },
+      "mir_qbsh_unseen_test": {
+        "name": "MIR-QBSH-Unseen",
+        "clips": 122,
+        "rawFramePitchAccPct": 33.16,
+        "rawOctaveErrPct": 41.68,
+        "e2eFramePitchAccPct": 73.27,
+        "e2eOctaveErrPct": 0.17,
+        "noteF1_020Pct": 66.26,
+        "noteOffsetF1_020Pct": 45.64,
+        "refNotes": 2923,
+        "predNotes": 2169,
+        "hits": 1687
+      },
+      "gtsinger_unseen_test": {
+        "name": "GTSinger-Unseen",
+        "clips": 90,
+        "rawFramePitchAccPct": 21.03,
+        "rawOctaveErrPct": 65.23,
+        "e2eFramePitchAccPct": 63.18,
+        "e2eOctaveErrPct": 0.14,
+        "noteF1_020Pct": 56.69,
+        "noteOffsetF1_020Pct": 34.57,
+        "refNotes": 1059,
+        "predNotes": 1481,
+        "hits": 720
+      },
+      "humtrans_unseen_test": {
+        "name": "HumTrans-OctFixed-Unseen",
+        "clips": 103,
+        "rawFramePitchAccPct": 79.39,
+        "rawOctaveErrPct": 6.74,
+        "e2eFramePitchAccPct": 83.33,
+        "e2eOctaveErrPct": 0.07,
+        "noteF1_020Pct": 81.84,
+        "noteOffsetF1_020Pct": 74.47,
+        "refNotes": 2783,
+        "predNotes": 2884,
+        "hits": 2319
+      }
+    },
+    "v8_prod": {
+      "label": "v8_prod",
+      "checkpoint": "vocal-v4-multicorpus.pt",
+      "mode": "production",
+      "syntheticGuards": {
+        "passed": 5,
+        "total": 5,
+        "cases": [
+          {
+            "name": "silence",
+            "expectedPitches": [],
+            "gotPitches": [],
+            "passed": true
+          },
+          {
+            "name": "white_noise_-30dB",
+            "expectedPitches": [],
+            "gotPitches": [],
+            "passed": true
+          },
+          {
+            "name": "pink_hum_noise_-26dB",
+            "expectedPitches": [],
+            "gotPitches": [],
+            "passed": true
+          },
+          {
+            "name": "sine_220hz_A3",
+            "expectedPitches": [
+              57
+            ],
+            "gotPitches": [
+              57
+            ],
+            "passed": true
+          },
+          {
+            "name": "vibrato_220hz_A3",
+            "expectedPitches": [
+              57
+            ],
+            "gotPitches": [
+              57
+            ],
+            "passed": true
+          }
+        ]
+      },
+      "userTruth": {
+        "name": "UserTruth(4f+1a)",
+        "clips": 2,
+        "rawFramePitchAccPct": 50.16,
+        "rawOctaveErrPct": 0.0,
+        "e2eFramePitchAccPct": 65.95,
+        "e2eOctaveErrPct": 0.0,
+        "noteF1_020Pct": 76.19,
+        "noteOffsetF1_020Pct": 40.48,
+        "refNotes": 45,
+        "predNotes": 39,
+        "hits": 32
+      },
+      "devSpeakersBlind": {
+        "name": "HumTrans-DevSpeakers-Blind",
+        "clips": 5,
+        "rawFramePitchAccPct": 1.87,
+        "rawOctaveErrPct": 79.04,
+        "e2eFramePitchAccPct": 0.66,
+        "e2eOctaveErrPct": 53.26,
+        "noteF1_020Pct": 0.54,
+        "noteOffsetF1_020Pct": 0.54,
+        "refNotes": 176,
+        "predNotes": 191,
+        "hits": 1
+      },
+      "vocaditoBlind": {
+        "name": "Vocadito-Blind",
+        "clips": 40,
+        "rawFramePitchAccPct": 71.87,
+        "rawOctaveErrPct": 11.57,
+        "e2eFramePitchAccPct": 67.61,
+        "e2eOctaveErrPct": 0.97,
+        "noteF1_020Pct": 60.09,
+        "noteOffsetF1_020Pct": 47.99,
+        "refNotes": 2237,
+        "predNotes": 1797,
+        "hits": 1212
+      },
+      "userUnseen11_17": {
+        "clips": 15,
+        "rawNeuralWithin1stPct": 97.16,
+        "e2ePhysConsensusPct": 82.07,
+        "shortFragmentRatePct": 22.97,
+        "totalNotes": 431,
+        "perClip": [
+          {
+            "id": "5d6df1ea",
+            "notes": 26,
+            "shortUnder130ms": 3,
+            "rawNeuralWithin1stPct": 97.6,
+            "e2ePhysConsensusPct": 80.8
+          },
+          {
+            "id": "68e0453d",
+            "notes": 25,
+            "shortUnder130ms": 6,
+            "rawNeuralWithin1stPct": 98.0,
+            "e2ePhysConsensusPct": 84.0
+          },
+          {
+            "id": "880deca1",
+            "notes": 26,
+            "shortUnder130ms": 2,
+            "rawNeuralWithin1stPct": 96.2,
+            "e2ePhysConsensusPct": 76.9
+          },
+          {
+            "id": "8b435e35",
+            "notes": 28,
+            "shortUnder130ms": 6,
+            "rawNeuralWithin1stPct": 97.3,
+            "e2ePhysConsensusPct": 71.4
+          },
+          {
+            "id": "84b812f2",
+            "notes": 31,
+            "shortUnder130ms": 8,
+            "rawNeuralWithin1stPct": 94.7,
+            "e2ePhysConsensusPct": 74.2
+          },
+          {
+            "id": "50a6159e",
+            "notes": 34,
+            "shortUnder130ms": 9,
+            "rawNeuralWithin1stPct": 96.5,
+            "e2ePhysConsensusPct": 82.4
+          },
+          {
+            "id": "e3c1b45b",
+            "notes": 37,
+            "shortUnder130ms": 10,
+            "rawNeuralWithin1stPct": 96.6,
+            "e2ePhysConsensusPct": 78.4
+          },
+          {
+            "id": "cfc46d7d",
+            "notes": 36,
+            "shortUnder130ms": 9,
+            "rawNeuralWithin1stPct": 95.7,
+            "e2ePhysConsensusPct": 97.2
+          },
+          {
+            "id": "835a3666",
+            "notes": 25,
+            "shortUnder130ms": 2,
+            "rawNeuralWithin1stPct": 98.1,
+            "e2ePhysConsensusPct": 88.0
+          },
+          {
+            "id": "8ef35cf5",
+            "notes": 33,
+            "shortUnder130ms": 11,
+            "rawNeuralWithin1stPct": 97.8,
+            "e2ePhysConsensusPct": 72.7
+          },
+          {
+            "id": "fa1a385d",
+            "notes": 29,
+            "shortUnder130ms": 4,
+            "rawNeuralWithin1stPct": 99.0,
+            "e2ePhysConsensusPct": 86.2
+          },
+          {
+            "id": "9f073103",
+            "notes": 7,
+            "shortUnder130ms": 1,
+            "rawNeuralWithin1stPct": 97.2,
+            "e2ePhysConsensusPct": 71.4
+          },
+          {
+            "id": "7c0e5b8e",
+            "notes": 21,
+            "shortUnder130ms": 6,
+            "rawNeuralWithin1stPct": 97.8,
+            "e2ePhysConsensusPct": 81.0
+          },
+          {
+            "id": "a5a0c725",
+            "notes": 40,
+            "shortUnder130ms": 16,
+            "rawNeuralWithin1stPct": 98.0,
+            "e2ePhysConsensusPct": 92.5
+          },
+          {
+            "id": "4f3b2785",
+            "notes": 33,
+            "shortUnder130ms": 6,
+            "rawNeuralWithin1stPct": 97.0,
+            "e2ePhysConsensusPct": 93.9
+          }
+        ]
+      },
+      "mir_qbsh_unseen_test": {
+        "name": "MIR-QBSH-Unseen",
+        "clips": 122,
+        "rawFramePitchAccPct": 84.19,
+        "rawOctaveErrPct": 0.46,
+        "e2eFramePitchAccPct": 75.49,
+        "e2eOctaveErrPct": 0.0,
+        "noteF1_020Pct": 66.98,
+        "noteOffsetF1_020Pct": 46.34,
+        "refNotes": 2923,
+        "predNotes": 2114,
+        "hits": 1687
+      },
+      "gtsinger_unseen_test": {
+        "name": "GTSinger-Unseen",
+        "clips": 90,
+        "rawFramePitchAccPct": 72.54,
+        "rawOctaveErrPct": 1.32,
+        "e2eFramePitchAccPct": 65.03,
+        "e2eOctaveErrPct": 0.06,
+        "noteF1_020Pct": 57.97,
+        "noteOffsetF1_020Pct": 37.63,
+        "refNotes": 1059,
+        "predNotes": 1439,
+        "hits": 724
+      },
+      "humtrans_unseen_test": {
+        "name": "HumTrans-OctFixed-Unseen",
+        "clips": 103,
+        "rawFramePitchAccPct": 79.47,
+        "rawOctaveErrPct": 1.41,
+        "e2eFramePitchAccPct": 82.01,
+        "e2eOctaveErrPct": 0.07,
+        "noteF1_020Pct": 80.96,
+        "noteOffsetF1_020Pct": 73.72,
+        "refNotes": 2783,
+        "predNotes": 2879,
+        "hits": 2292
+      }
+    },
+    "v8_ext": {
+      "label": "v8_ext",
+      "checkpoint": "vocal-v4-multicorpus.pt",
+      "mode": "extended",
+      "syntheticGuards": {
+        "passed": 5,
+        "total": 5,
+        "cases": [
+          {
+            "name": "silence",
+            "expectedPitches": [],
+            "gotPitches": [],
+            "passed": true
+          },
+          {
+            "name": "white_noise_-30dB",
+            "expectedPitches": [],
+            "gotPitches": [],
+            "passed": true
+          },
+          {
+            "name": "pink_hum_noise_-26dB",
+            "expectedPitches": [],
+            "gotPitches": [],
+            "passed": true
+          },
+          {
+            "name": "sine_220hz_A3",
+            "expectedPitches": [
+              57
+            ],
+            "gotPitches": [
+              57
+            ],
+            "passed": true
+          },
+          {
+            "name": "vibrato_220hz_A3",
+            "expectedPitches": [
+              57
+            ],
+            "gotPitches": [
+              57
+            ],
+            "passed": true
+          }
+        ]
+      },
+      "userTruth": {
+        "name": "UserTruth(4f+1a)",
+        "clips": 2,
+        "rawFramePitchAccPct": 50.16,
+        "rawOctaveErrPct": 0.0,
+        "e2eFramePitchAccPct": 65.95,
+        "e2eOctaveErrPct": 0.0,
+        "noteF1_020Pct": 74.42,
+        "noteOffsetF1_020Pct": 51.16,
+        "refNotes": 45,
+        "predNotes": 41,
+        "hits": 32
+      },
+      "devSpeakersBlind": {
+        "name": "HumTrans-DevSpeakers-Blind",
+        "clips": 5,
+        "rawFramePitchAccPct": 1.87,
+        "rawOctaveErrPct": 79.04,
+        "e2eFramePitchAccPct": 0.66,
+        "e2eOctaveErrPct": 53.26,
+        "noteF1_020Pct": 0.54,
+        "noteOffsetF1_020Pct": 0.54,
+        "refNotes": 176,
+        "predNotes": 197,
+        "hits": 1
+      },
+      "vocaditoBlind": {
+        "name": "Vocadito-Blind",
+        "clips": 40,
+        "rawFramePitchAccPct": 71.87,
+        "rawOctaveErrPct": 11.57,
+        "e2eFramePitchAccPct": 67.61,
+        "e2eOctaveErrPct": 0.97,
+        "noteF1_020Pct": 63.07,
+        "noteOffsetF1_020Pct": 51.31,
+        "refNotes": 2237,
+        "predNotes": 1879,
+        "hits": 1298
+      },
+      "userUnseen11_17": {
+        "clips": 15,
+        "rawNeuralWithin1stPct": 97.16,
+        "e2ePhysConsensusPct": 83.95,
+        "shortFragmentRatePct": 24.0,
+        "totalNotes": 450,
+        "perClip": [
+          {
+            "id": "5d6df1ea",
+            "notes": 26,
+            "shortUnder130ms": 5,
+            "rawNeuralWithin1stPct": 97.6,
+            "e2ePhysConsensusPct": 84.6
+          },
+          {
+            "id": "68e0453d",
+            "notes": 26,
+            "shortUnder130ms": 7,
+            "rawNeuralWithin1stPct": 98.0,
+            "e2ePhysConsensusPct": 88.5
+          },
+          {
+            "id": "880deca1",
+            "notes": 27,
+            "shortUnder130ms": 2,
+            "rawNeuralWithin1stPct": 96.2,
+            "e2ePhysConsensusPct": 77.8
+          },
+          {
+            "id": "8b435e35",
+            "notes": 28,
+            "shortUnder130ms": 6,
+            "rawNeuralWithin1stPct": 97.3,
+            "e2ePhysConsensusPct": 67.9
+          },
+          {
+            "id": "84b812f2",
+            "notes": 32,
+            "shortUnder130ms": 9,
+            "rawNeuralWithin1stPct": 94.7,
+            "e2ePhysConsensusPct": 84.4
+          },
+          {
+            "id": "50a6159e",
+            "notes": 37,
+            "shortUnder130ms": 10,
+            "rawNeuralWithin1stPct": 96.5,
+            "e2ePhysConsensusPct": 83.8
+          },
+          {
+            "id": "e3c1b45b",
+            "notes": 38,
+            "shortUnder130ms": 9,
+            "rawNeuralWithin1stPct": 96.6,
+            "e2ePhysConsensusPct": 81.6
+          },
+          {
+            "id": "cfc46d7d",
+            "notes": 38,
+            "shortUnder130ms": 9,
+            "rawNeuralWithin1stPct": 95.7,
+            "e2ePhysConsensusPct": 94.7
+          },
+          {
+            "id": "835a3666",
+            "notes": 26,
+            "shortUnder130ms": 3,
+            "rawNeuralWithin1stPct": 98.1,
+            "e2ePhysConsensusPct": 88.5
+          },
+          {
+            "id": "8ef35cf5",
+            "notes": 35,
+            "shortUnder130ms": 11,
+            "rawNeuralWithin1stPct": 97.8,
+            "e2ePhysConsensusPct": 77.1
+          },
+          {
+            "id": "fa1a385d",
+            "notes": 30,
+            "shortUnder130ms": 5,
+            "rawNeuralWithin1stPct": 99.0,
+            "e2ePhysConsensusPct": 90.0
+          },
+          {
+            "id": "9f073103",
+            "notes": 7,
+            "shortUnder130ms": 1,
+            "rawNeuralWithin1stPct": 97.2,
+            "e2ePhysConsensusPct": 71.4
+          },
+          {
+            "id": "7c0e5b8e",
+            "notes": 22,
+            "shortUnder130ms": 7,
+            "rawNeuralWithin1stPct": 97.8,
+            "e2ePhysConsensusPct": 81.8
+          },
+          {
+            "id": "a5a0c725",
+            "notes": 41,
+            "shortUnder130ms": 15,
+            "rawNeuralWithin1stPct": 98.0,
+            "e2ePhysConsensusPct": 92.7
+          },
+          {
+            "id": "4f3b2785",
+            "notes": 37,
+            "shortUnder130ms": 9,
+            "rawNeuralWithin1stPct": 97.0,
+            "e2ePhysConsensusPct": 94.6
+          }
+        ]
+      },
+      "mir_qbsh_unseen_test": {
+        "name": "MIR-QBSH-Unseen",
+        "clips": 122,
+        "rawFramePitchAccPct": 84.19,
+        "rawOctaveErrPct": 0.46,
+        "e2eFramePitchAccPct": 75.49,
+        "e2eOctaveErrPct": 0.0,
+        "noteF1_020Pct": 68.46,
+        "noteOffsetF1_020Pct": 47.73,
+        "refNotes": 2923,
+        "predNotes": 2160,
+        "hits": 1740
+      },
+      "gtsinger_unseen_test": {
+        "name": "GTSinger-Unseen",
+        "clips": 90,
+        "rawFramePitchAccPct": 72.54,
+        "rawOctaveErrPct": 1.32,
+        "e2eFramePitchAccPct": 65.03,
+        "e2eOctaveErrPct": 0.06,
+        "noteF1_020Pct": 57.33,
+        "noteOffsetF1_020Pct": 36.28,
+        "refNotes": 1059,
+        "predNotes": 1477,
+        "hits": 727
+      },
+      "humtrans_unseen_test": {
+        "name": "HumTrans-OctFixed-Unseen",
+        "clips": 103,
+        "rawFramePitchAccPct": 79.47,
+        "rawOctaveErrPct": 1.41,
+        "e2eFramePitchAccPct": 82.01,
+        "e2eOctaveErrPct": 0.07,
+        "noteF1_020Pct": 80.8,
+        "noteOffsetF1_020Pct": 73.72,
+        "refNotes": 2783,
+        "predNotes": 2895,
+        "hits": 2294
+      }
+    }
+  }
+}

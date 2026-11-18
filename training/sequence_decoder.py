@@ -16,6 +16,8 @@ class SequenceDecoderConfig:
     rms_db_margin: float = 0.0
     noise_floor_percentile: float = 20.0
     min_voiced_frames: int = 1
+    min_rms: float = 0.0
+    min_periodicity: float = 0.0
 
     def __post_init__(self) -> None:
         for value in (self.pitch_smoothing_frames, self.voicing_smoothing_frames):
@@ -40,6 +42,10 @@ class SequenceDecoderConfig:
             raise ValueError("rms_db_margin must not be negative")
         if self.min_voiced_frames <= 0:
             raise ValueError("min_voiced_frames must be positive")
+        if self.min_rms < 0:
+            raise ValueError("min_rms must not be negative")
+        if not 0 <= self.min_periodicity <= 1:
+            raise ValueError("min_periodicity must be between 0 and 1")
 
     def as_dict(self) -> dict[str, int | float]:
         return asdict(self)
@@ -118,6 +124,23 @@ def decode_voicing(
         eligible &= rms_db >= noise_floor + config.rms_db_margin
 
     eligible |= probability >= config.periodicity_bypass_threshold
+
+    if config.min_rms > 0:
+        if rms is None:
+            raise ValueError("rms is required when min_rms gate is enabled")
+        rms_values = np.asarray(rms, dtype=np.float32)
+        if rms_values.shape != probability.shape:
+            raise ValueError("rms must match voicing probabilities")
+        eligible &= rms_values >= config.min_rms
+
+    if config.min_periodicity > 0:
+        if periodicity is None:
+            raise ValueError("periodicity is required when min_periodicity gate is enabled")
+        periodicity_values = np.asarray(periodicity, dtype=np.float32)
+        if periodicity_values.shape != probability.shape:
+            raise ValueError("periodicity must match voicing probabilities")
+        eligible &= periodicity_values >= config.min_periodicity
+
     off_threshold = (
         config.voicing_threshold
         if config.voicing_off_threshold is None
