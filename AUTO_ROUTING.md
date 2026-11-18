@@ -40,7 +40,7 @@ inference used the actual HTI checkpoint and an isolated Basic Pitch 0.4.0 ONNX 
 
 ## Validation and limitations
 
-58 Python unit/API tests pass. Cases cover strong harmonics, successive notes, major/minor chords,
+59 Python unit/API tests pass. Cases cover strong harmonics, successive notes, major/minor chords,
 a chord after a long monophonic intro, a final 160 ms chord, decaying notes, silence, DC, invalid values,
 noise, a missing worker and exactly one selected inference path.
 
