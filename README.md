@@ -255,3 +255,28 @@ v4를 유지한다. 자세한 결과는
 - 같은 pitch의 부드러운 재발음이나 강한 비브라토는 baseline에서 오검출될 수 있다.
 - 60초 및 25MB 제한이 있다.
 - JSON 결과 파일에는 원본 오디오를 저장하지 않는다.
+
+## 원본 오디오의 추천용 노트 분석
+
+Spring에서 `POST /api/v1/audio-analysis`를 호출한다. multipart에 `audio`,
+`soundKind` (`HUMMING` 또는 `INSTRUMENT`), `bpm`, `ppq`, `offsetMs`,
+`durationMs`를 넣는다. 클립 구간을 디코딩한 뒤 선택한 추출기 하나만 실행한다.
+단선율 허밍에는 기존 HTI, 악기에는 Basic Pitch ONNX가 사용된다. 음이 겹치는
+악기 입력은 여러 노트 이벤트로 그대로 반환한다. 결과의 `midiNotes`와
+`engineVersion`은 Spring에서 원본 클립에 연결해 저장한다. 이 엔드포인트는
+변환 파일을 별도로 남기지 않는다.
+
+기존 Python 환경과 별도로 Basic Pitch 실행 환경을 만든다.
+
+```bash
+python3.11 -m venv .venv-basic-pitch
+sh workers/install-basic-pitch.sh .venv-basic-pitch/bin/python
+HTI_BASIC_PITCH_PYTHON="$PWD/.venv-basic-pitch/bin/python" .venv/bin/uvicorn app.main:app --port 8000
+```
+
+컨테이너에서는 `docker build --build-arg HTI_INSTALL_BASIC_PITCH=1 -t hti-midi-service .`
+로 워커를 포함한다. 기본 이미지에서는 허밍 분석만 사용한다.
+
+기존 HTI 기본 가중치의 비상업 연구·평가 조건은 계속 적용된다. Basic Pitch는
+[Spotify의 프로젝트](https://github.com/spotify/basic-pitch)이며, 화음이 포함된
+악기 한 종류의 녹음에 적합하다. 이 API는 전체 곡에서 악기를 분리하지 않는다.

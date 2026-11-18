@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from statistics import median
 
 from app.application.ports import AudioDecoder, PitchExtractor
-from app.domain.models import MidiNote, PitchFrame, TranscriptionOptions, TranscriptionResult
+from app.domain.models import AudioBuffer, MidiNote, PitchFrame, TranscriptionOptions, TranscriptionResult
 
 
 @dataclass
@@ -29,7 +29,9 @@ class TranscribeAudio:
     ) -> TranscriptionResult:
         if not content:
             raise ValueError("audio file is empty")
-        audio = self._decoder.decode(content, filename)
+        return self.from_audio(self._decoder.decode(content, filename), options)
+
+    def from_audio(self, audio: AudioBuffer, options: TranscriptionOptions) -> TranscriptionResult:
         track = self._pitch_extractor.extract(audio)
         segments = self._segment(track.frames, track.duration_seconds, options.min_note_ms / 1_000)
         notes = tuple(self._to_midi_note(segment, options) for segment in segments)
