@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from app.application.transcribe import TranscribeAudio
+from app.application.signal_routing import route_audio, RoutingDecision
 from app.domain.models import TranscriptionOptions
 from app.infrastructure.basic_pitch import BasicPitchTranscriber, BasicPitchUnavailable
 from app.infrastructure.ffmpeg_audio_decoder import AudioDecodeError, FfmpegAudioDecoder
@@ -68,6 +69,7 @@ def create_app(
         velocity: int = Form(100),
         quantize: int = Form(0),
         min_note_ms: int = Form(80),
+        soundKind: Literal["AUTO", "HUMMING", "INSTRUMENT"] = Form("HUMMING"),
     ) -> dict:
         content = await audio.read(MAX_UPLOAD_BYTES + 1)
         await audio.close()
@@ -84,9 +86,24 @@ def create_app(
                 min_note_ms=min_note_ms,
             )
             async with inference_semaphore:
-                result = await run_in_threadpool(
-                    transcriber.execute, content, audio.filename, options
-                )
+                def convert():
+                    if soundKind == "HUMMING":
+                        decision = RoutingDecision("HTI", "USER_SELECTED", "단선율 변환을 선택했습니다.", {})
+                        return transcriber.execute(content, audio.filename, options), decision
+                    if analysis_decoder is None:
+                        raise BasicPitchUnavailable("자동 분석 환경이 설정되지 않았습니다.")
+                    buffer = analysis_decoder.decode(content, audio.filename)
+                    decision = route_audio(buffer) if soundKind == "AUTO" else RoutingDecision(
+                        "BASIC_PITCH", "USER_SELECTED", "악기용 변환을 선택했습니다.", {})
+                    if decision.engine == "HTI":
+                        return transcriber.from_audio(buffer, options), decision
+                    if basic_pitch is None:
+                        raise BasicPitchUnavailable("악기 변환 환경이 설정되지 않았습니다.")
+                    return basic_pitch.execute(buffer, options), decision
+                result, decision = await run_in_threadpool(convert)
+        except BasicPitchUnavailable as exception:
+            LOGGER.warning("Instrument conversion unavailable", exc_info=True)
+            raise HTTPException(status_code=503, detail=str(exception)) from exception
         except (ValueError, AudioDecodeError) as exception:
             raise HTTPException(status_code=422, detail=str(exception)) from exception
 
@@ -98,6 +115,7 @@ def create_app(
             "jsonUrl": f"/api/v1/clips/{clipId}/hti-transform",
             "durationTick": duration_tick,
             **payload,
+            "routing": decision.as_dict(),
         }
         await run_in_threadpool(store.save_for_clip, clipId, response)
         return response

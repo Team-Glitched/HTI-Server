@@ -275,8 +275,15 @@ HTI_BASIC_PITCH_PYTHON="$PWD/.venv-basic-pitch/bin/python" .venv/bin/uvicorn app
 ```
 
 컨테이너에서는 `docker build --build-arg HTI_INSTALL_BASIC_PITCH=1 -t hti-midi-service .`
-로 워커를 포함한다. 기본 이미지에서는 허밍 분석만 사용한다.
+로 워커를 포함한다. `HTI_INSTALL_BASIC_PITCH=0`으로 빌드하면 허밍 전용 이미지가 된다. 자동 변환에는 기본값 1을 사용한다.
 
 기존 HTI 기본 가중치의 비상업 연구·평가 조건은 계속 적용된다. Basic Pitch는
 [Spotify의 프로젝트](https://github.com/spotify/basic-pitch)이며, 화음이 포함된
 악기 한 종류의 녹음에 적합하다. 이 API는 전체 곡에서 악기를 분리하지 않는다.
+
+## 녹음 변환의 자동 분기
+
+기존 MIDI 변환 API에 `soundKind=AUTO`를 보내면 신호 규칙으로 HTI 또는 Basic Pitch 하나를
+선택한다. 별도 분류 모델은 사용하지 않는다. 불명확한 입력은 여러 음을 보존할 수 있는
+Basic Pitch로 보내고 결과를 `UNCERTAIN`으로 표시한다. 배포 환경과 실제 샘플 검증의
+한계는 [자동 분기 문서](AUTO_ROUTING.md)에 정리했다.
