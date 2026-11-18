@@ -315,6 +315,30 @@ class TranscribeAudioTest(unittest.TestCase):
         self.assertEqual(round(0.25 * 960), result.midi_notes[1].start_tick)
         self.assertEqual(round(0.60 * 960) - round(0.25 * 960), result.midi_notes[1].duration_tick)
 
+    def test_from_audio_applies_enhancement_and_calibration_like_execute(self) -> None:
+        seen_enhance: list[str | None] = []
+
+        class EnhancingExtractor(FakePitchExtractor):
+            def extract(
+                self, audio: AudioBuffer, *, min_note_seconds: float = 0.08, enhance: str | None = None
+            ) -> PitchTrack:
+                seen_enhance.append(enhance)
+                return PitchTrack(
+                    frames=(),
+                    duration_seconds=audio.duration_seconds,
+                    engine="hti-vocal-neural-v4",
+                    calibrated_notes=((50, 0.00, 0.25), (54, 0.25, 0.60)),
+                    enhancement_applied="gtcrn",
+                )
+
+        result = TranscribeAudio(FakeDecoder(), EnhancingExtractor()).from_audio(
+            FakeDecoder().decode(b"", None),
+            TranscriptionOptions(bpm=120, ppq=480, enhance="denoise"),
+        )
+        self.assertEqual(["denoise"], seen_enhance)
+        self.assertEqual((50, 54), tuple(note.pitch for note in result.midi_notes))
+        self.assertEqual("gtcrn", result.as_dict()["diagnostics"]["enhancement"])
+
     def test_execute_respects_arbitrary_min_note_ms_with_calibrated_notes(self) -> None:
         seen_min_notes: list[float] = []
 

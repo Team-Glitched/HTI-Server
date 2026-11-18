@@ -11,6 +11,9 @@ from scipy.io import wavfile
 from app.domain.models import AudioBuffer
 
 
+DURATION_TOLERANCE_SECONDS = 0.05
+
+
 class AudioDecodeError(ValueError):
     pass
 
@@ -23,6 +26,21 @@ class FfmpegAudioDecoder:
         self.max_duration_seconds = max_duration_seconds
 
     def decode(self, content: bytes, filename: str | None) -> AudioBuffer:
+        return self._decode(content, filename)
+
+    def decode_region(
+        self, content: bytes, filename: str | None, offset_ms: int, duration_ms: int
+    ) -> AudioBuffer:
+        duration_seconds = duration_ms / 1000
+        if offset_ms < 0 or not 0 < duration_seconds <= self.max_duration_seconds + DURATION_TOLERANCE_SECONDS:
+            raise AudioDecodeError("invalid audio analysis region")
+        return self._decode(content, filename, offset_ms=offset_ms, duration_ms=duration_ms)
+
+    def _decode(
+        self, content: bytes, filename: str | None, *, offset_ms: int = 0, duration_ms: int | None = None
+    ) -> AudioBuffer:
+        seek_args = ["-ss", f"{offset_ms}ms"] if duration_ms is not None else []
+        duration_args = ["-t", f"{duration_ms}ms"] if duration_ms is not None else []
         executable = shutil.which("ffmpeg")
         if executable is None:
             raise AudioDecodeError("ffmpeg is required to decode uploaded audio")
@@ -39,8 +57,10 @@ class FfmpegAudioDecoder:
                 "-loglevel",
                 "error",
                 "-y",
+                *seek_args,
                 "-i",
                 str(source),
+                *duration_args,
                 "-vn",
                 "-ac",
                 "1",
@@ -68,7 +88,9 @@ class FfmpegAudioDecoder:
             duration_seconds = len(samples) / sample_rate
             if duration_seconds <= 0:
                 raise AudioDecodeError("decoded audio is empty")
-            if duration_seconds > self.max_duration_seconds + 0.05:
+            if duration_ms is not None and duration_seconds + DURATION_TOLERANCE_SECONDS < duration_ms / 1000:
+                raise AudioDecodeError("requested audio region extends beyond the end of the source")
+            if duration_seconds > self.max_duration_seconds + DURATION_TOLERANCE_SECONDS:
                 raise AudioDecodeError(
                     f"audio must be {self.max_duration_seconds:g} seconds or shorter"
                 )

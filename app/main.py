@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 from pathlib import Path
 
 from app.api import create_app
 from app.application.transcribe import TranscribeAudio
+from app.infrastructure.basic_pitch import BasicPitchTranscriber
 from app.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
 from app.infrastructure.file_transcription_store import FileTranscriptionStore
 from app.infrastructure.yin_pitch_extractor import YinPitchExtractor
@@ -56,4 +58,10 @@ decoder = FfmpegAudioDecoder()
 pitch_extractor = _build_pitch_extractor()
 transcriber = TranscribeAudio(decoder, pitch_extractor)
 store = FileTranscriptionStore(PROJECT_ROOT / "data" / "transcriptions")
-app = create_app(transcriber, store, pitch_extractor.name)
+checkpoint = getattr(pitch_extractor, "checkpoint_path", None)
+digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()[:12] if checkpoint else None
+app = create_app(
+    transcriber, store, pitch_extractor.name, analysis_decoder=decoder,
+    basic_pitch=BasicPitchTranscriber(os.getenv("HTI_BASIC_PITCH_PYTHON")),
+    vocal_version=f"{pitch_extractor.name}-{digest}" if digest else pitch_extractor.name,
+)
