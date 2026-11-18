@@ -1,4 +1,7 @@
+import io
+import shutil
 import tempfile
+import wave
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -8,7 +11,28 @@ from fastapi.testclient import TestClient
 from app.api import create_app
 from app.domain.models import AudioBuffer, MidiNote, TranscriptionOptions, TranscriptionResult
 from app.infrastructure.basic_pitch import event_notes
+from app.infrastructure.ffmpeg_audio_decoder import AudioDecodeError, FfmpegAudioDecoder
 from app.infrastructure.file_transcription_store import FileTranscriptionStore
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")
+class AudioRegionTest(unittest.TestCase):
+    def test_long_source_and_end_of_file(self):
+        source = io.BytesIO()
+        with wave.open(source, "wb") as audio:
+            audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            audio.writeframes(b"\x00\x00" * (8000 * 80) + b"\x00\x40" * (8000 * 10))
+        content = source.getvalue()
+        decoder = FfmpegAudioDecoder()
+
+        with self.assertRaisesRegex(AudioDecodeError, "60 seconds or shorter"):
+            decoder.decode(content, "source.wav")
+        region = decoder.decode_region(content, "source.wav", 80000, 10000)
+        self.assertEqual(10.0, region.duration_seconds)
+        self.assertAlmostEqual(0.5, float(region.samples[100]))
+
+        with self.assertRaisesRegex(AudioDecodeError, "beyond the end"):
+            decoder.decode_region(content, "source.wav", 89500, 1000)
 
 
 class AudioAnalysisTest(unittest.TestCase):
@@ -21,9 +45,9 @@ class AudioAnalysisTest(unittest.TestCase):
         self.assertEqual([480, 480, 960], [note.duration_tick for note in notes])
         self.assertEqual(102, notes[1].velocity)
 
-    def test_selects_only_the_requested_engine_after_trimming_the_clip(self):
+    def test_selects_only_the_requested_engine_for_the_decoded_region(self):
         decoder = Mock()
-        decoder.decode.return_value = AudioBuffer([0.0] * 1000 + [0.1] * 1000, 1000, 2.0)
+        decoder.decode_region.return_value = AudioBuffer([0.1] * 500, 1000, 0.5)
         vocal = Mock()
         instrument = Mock()
         vocal.from_audio.return_value = TranscriptionResult(120, 480, 500, (), "vocal")
@@ -39,6 +63,7 @@ class AudioAnalysisTest(unittest.TestCase):
                                    data={**fields, "soundKind": "INSTRUMENT"})
             self.assertEqual(200, response.status_code)
             self.assertEqual([60, 64], [item["pitch"] for item in response.json()["midiNotes"]])
+            decoder.decode_region.assert_called_once_with(b"audio", "clip.wav", 1000, 500)
             vocal.from_audio.assert_not_called()
             buffer, _ = instrument.execute.call_args.args
             self.assertEqual(0.5, buffer.duration_seconds)

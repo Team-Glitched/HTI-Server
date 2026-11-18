@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 
 from app.application.transcribe import TranscribeAudio
 from app.application.signal_routing import route_audio, RoutingDecision
-from app.domain.models import AudioBuffer, TranscriptionOptions
+from app.domain.models import TranscriptionOptions
 from app.infrastructure.basic_pitch import BasicPitchTranscriber, BasicPitchUnavailable
 from app.infrastructure.ffmpeg_audio_decoder import AudioDecodeError, FfmpegAudioDecoder
 from app.infrastructure.file_transcription_store import FileTranscriptionStore
@@ -138,13 +138,7 @@ def create_app(
 
         def analyze() -> dict:
             options = TranscriptionOptions(bpm=bpm, ppq=ppq)
-            decoded = analysis_decoder.decode(content, audio.filename)
-            start = round(offsetMs * decoded.sample_rate / 1000)
-            stop = start + round(durationMs * decoded.sample_rate / 1000)
-            region = decoded.samples[start:stop]
-            if not len(region):
-                raise ValueError("클립에 분석할 오디오가 없습니다.")
-            buffer = AudioBuffer(region, decoded.sample_rate, len(region) / decoded.sample_rate)
+            buffer = analysis_decoder.decode_region(content, audio.filename, offsetMs, durationMs)
             if soundKind == "HUMMING":
                 result = transcriber.from_audio(buffer, options)
                 engine = vocal_version or result.engine
