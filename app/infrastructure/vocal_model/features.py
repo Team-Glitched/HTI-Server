@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from training.config import TrainingConfig
+from app.infrastructure.vocal_model.config import TrainingConfig
 
 
 def _hz_to_mel(frequency: np.ndarray | float) -> np.ndarray:

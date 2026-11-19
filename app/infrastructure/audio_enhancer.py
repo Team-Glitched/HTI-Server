@@ -463,7 +463,7 @@ def enhance_audio(
         return EnhancementReport(samples=arr, applied="none", mode=normalized_mode)
 
     n_fr = max(1, 1 + len(arr) // 256)
-    from training.periodicity import yin_periodicity_track
+    from app.infrastructure.vocal_model.periodicity import yin_periodicity_track
 
     yp = yin_periodicity_track(arr, sample_rate, n_fr, 256)
     padded = np.pad(arr, (1_024, 1_024))

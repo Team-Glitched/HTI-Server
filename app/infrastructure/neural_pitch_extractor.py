@@ -31,14 +31,14 @@ from app.infrastructure.audio_enhancer import (
     enhance_audio,
     warmup_gtcrn,
 )
-from training.config import TrainingConfig
-from training.features import log_mel_spectrogram
-from training.hybrid import _centered_yin_track
-from training.model import build_vocal_model
-from training.octave_fusion import OctaveFusionConfig, apply_octave_fusion
-from training.periodicity import centered_rms, yin_periodicity_track
-from training.sequence_decoder import SequenceDecoderConfig, decode_sequence
-from training.voicing_refiner import apply_voicing_refiner
+from app.infrastructure.vocal_model.config import TrainingConfig
+from app.infrastructure.vocal_model.features import log_mel_spectrogram
+from app.infrastructure.vocal_model.model import build_vocal_model
+from app.infrastructure.vocal_model.octave_fusion import OctaveFusionConfig, apply_octave_fusion
+from app.infrastructure.vocal_model.periodicity import centered_rms, yin_periodicity_track
+from app.infrastructure.vocal_model.sequence_decoder import SequenceDecoderConfig, decode_sequence
+from app.infrastructure.vocal_model.voicing_refiner import apply_voicing_refiner
+from app.infrastructure.vocal_model.yin_track import centered_yin_track
 
 LOGGER = logging.getLogger(__name__)
 # PESTO HCQT uses 2,048-sample reflect padding at 22,050 Hz (~93 ms).
@@ -276,7 +276,7 @@ class NeuralPitchExtractor:
             rms=rms,
         )
         if self.octave_fusion is not None:
-            yin_midi, yin_confidence = _centered_yin_track(
+            yin_midi, yin_confidence = centered_yin_track(
                 samples,
                 self.config.sample_rate,
                 len(features),
@@ -456,7 +456,7 @@ class NeuralPitchExtractor:
                         audio.duration_seconds,
                     )
             elif low_register_enabled and len(samples) >= _MIN_HYBRID_SAMPLES:
-                yin_midi, yin_confidence = _centered_yin_track(
+                yin_midi, yin_confidence = centered_yin_track(
                     samples, self.config.sample_rate, len(features), self.config,
                 )
                 pitch, voiced = refine_low_register(
