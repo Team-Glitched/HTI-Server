@@ -34,12 +34,34 @@ API 명세는 `http://localhost:8000/docs`, 상태와 실제 활성 엔진은 `G
 허용하려면 `HTI_ALLOW_YIN_FALLBACK=true`, 다른 체크포인트를 쓰려면
 `HTI_MODEL_PATH`를 지정한다.
 
-Docker로 실행할 수도 있다.
+Docker로 실행할 수도 있다. 이미지는 UID 10001로 실행되므로 마운트한 `data/`에 그 사용자가
+쓸 수 있어야 한다(Linux에서는 `--user "$(id -u):$(id -g)"`로 맞춘다). PyTorch는 CPU 빌드만
+설치한다.
 
 ```bash
 docker build -t hti-midi-service .
 docker run --rm -p 8000:8000 -v "$PWD/data:/service/data" hti-midi-service
 ```
+
+### 운영 배포
+
+운영 서버는 `k3s-for-service` 클러스터의 `narackrock` 네임스페이스에서
+`narackrock-hti` Deployment로 돈다. 매니페스트는
+[`parafara/narackrock-deploy`](https://github.com/parafara/narackrock-deploy)에만 있고 Argo CD가
+동기화한다. 외부에 공개하지 않으며 같은 네임스페이스의 API Pod만 `http://narackrock-hti:8000`으로
+호출한다(NetworkPolicy는 `parafara-k3s-for-service-iaac`).
+
+`.github/workflows/deploy.yml`은 PR에서 테스트와 이미지 빌드만 하고, `main`에 push되면
+`ghcr.io/team-glitched/hti-server:main`·`:sha-<commit>`(linux/amd64)을 게시한 뒤 deploy 저장소의
+`narackrock-hti` 이미지 줄을 그 digest로 바꿔 커밋한다. 필요한 설정은 다음과 같다.
+
+- Actions secret `NARACKROCK_DEPLOY_KEY`: deploy 저장소에 쓰기 권한이 있는 deploy key의 개인 키
+  (백엔드·프론트엔드와 같은 키를 써도 된다).
+- GHCR 패키지 `hti-server`를 **Public**으로 전환: 클러스터는 인증 없이 이미지를 받는다. 비공개
+  저장소에서 처음 게시한 패키지는 비공개로 만들어지므로 첫 게시 후 Package settings에서 바꾼다.
+  공개하면 서버 코드와 `CC BY-NC 4.0` 가중치가 누구에게나 공개된다.
+
+롤백은 deploy 저장소의 digest 커밋을 되돌린다.
 
 ### 운영 체크포인트
 
