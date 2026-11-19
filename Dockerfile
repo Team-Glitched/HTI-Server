@@ -21,10 +21,9 @@ ENV HTI_BASIC_PITCH_PYTHON=/opt/basic-pitch/bin/python
 FROM audio-runtime AS service
 COPY pyproject.toml README.md ./
 COPY app ./app
-COPY training ./training
 COPY third_party ./third_party
 COPY artifacts/checkpoints/humtrans-max-v4-factorized ./artifacts/checkpoints/humtrans-max-v4-factorized
-RUN pip install --no-cache-dir '.[train]'
+RUN pip install --no-cache-dir '.[neural]'
 
 RUN mkdir -p /service/data/transcriptions
 EXPOSE 8000

@@ -1,8 +1,9 @@
 # 자체 신경망 모델 연결 지점
 
-현재 서버는 `artifacts/checkpoints/humtrans-max-v3/vocal-v3-utility-refiner.pt`가 있고
+현재 서버는 `artifacts/checkpoints/humtrans-max-v4-factorized/vocal-v4-final.pt`가 있고
 PyTorch를 사용할 수 있으면 `NeuralPitchExtractor`를 기본 사용한다. 체크포인트에는
-전체 정확도 목적의 acoustic voicing refiner와 검증셋에서 고른 임계값도 들어 있다.
+시간 디코더 설정과 검증셋에서 고른 임계값, 선택적으로 발성 보정기(`voicingRefiner`)와
+옥타브 융합(`octaveFusion`) 설정이 들어 있다.
 모델을 불러올 수 없거나
 `HTI_PITCH_ENGINE=yin`을 지정하면 `YinPitchExtractor`로 되돌아간다. API와 JSON 계약은
 두 엔진에서 동일하다.
@@ -40,12 +41,19 @@ class CustomPitchExtractor:
 
 서버의 구조적 segmenter는 연속 pitch와 onset을 adlips의 정수 MIDI note 형식으로 변환한다. 향후 모델이 note event를 직접 출력한다면 별도의 `NoteTranscriber` 포트를 추가하되 HTTP 응답 스키마는 유지한다.
 
-## 학습 파이프라인
+## 모델 코드와 학습
 
-`training/`의 보컬 v3 모델은 log-mel 입력에서 MIDI pitch, voiced/unvoiced, onset을
-공동 예측한다. 체크포인트의 시간 디코더 설정까지 `PitchTrack` 변환에 적용되며,
-PyTorch Export 산출물도 함께 보존한다.
+체크포인트를 읽고 실행하는 데 필요한 코드는 `app/infrastructure/vocal_model/`에 있다.
 
-피아노처럼 다성인 악기는 보컬 프레임 라벨과 모델을 재사용하지 않는다. 데이터
-매니페스트와 실행 CLI는 공유하되, 88건반 onset/frame/offset 헤드를 가진 별도 모델과
-별도 체크포인트를 사용한다.
+- `config.py` · 체크포인트의 `config`(특징·모델 하이퍼파라미터) 스키마
+- `model.py` · 보컬 v1~v4 신경망 구조
+- `features.py` · log-mel 입력 특징
+- `sequence_decoder.py`, `voicing_refiner.py`, `octave_fusion.py` · 체크포인트에 저장된 후처리
+- `periodicity.py`, `yin_track.py` · YIN 주기성·음높이 보조 신호
+
+학습·평가 파이프라인은 [HTI-Training](https://github.com/Team-Glitched/HTI-Training)에 있으며
+이 모듈을 그대로 가져다 쓴다. 모델 구조나 후처리를 바꾸면 기존 운영 체크포인트가 그대로
+로드되는지 먼저 확인하고, 학습 저장소가 고정한 서버 커밋을 갱신한다.
+
+피아노처럼 다성인 악기는 보컬 프레임 라벨과 모델을 재사용하지 않는다. 현재 악기 입력은
+Basic Pitch 워커(`workers/`)가 처리한다.

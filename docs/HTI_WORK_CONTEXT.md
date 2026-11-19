@@ -15,7 +15,7 @@
 - `app/api.py` · HTTP 요청 검증, 변환 실행과 결과 저장
 - `app/infrastructure/ffmpeg_audio_decoder.py` · 오디오 디코딩
 - `app/infrastructure/neural_pitch_extractor.py` · v4 모델 추론과 보정 적용
-- `training/sequence_decoder.py` · 현재 서버 추론에서도 쓰는 발성·음높이 후처리
+- `app/infrastructure/vocal_model/` · 모델 구조, 특징 추출, 발성·음높이 후처리(학습 저장소와 공유)
 - `app/application/transcribe.py` · 프레임을 노트로 묶고 MIDI tick으로 변환
 - `tests/` · 테스트. `python -m unittest discover -s tests -v`로 실행한다.
 
@@ -39,6 +39,6 @@
 
 ## 작업 결과와 배포
 
-별도 브랜치에서 작업하고 `docs/HTI_IMPROVEMENT_REPORT.md`에 진단 근거, 새로 발견한 문제, 적용·보류한 후보, 수정 전후 지표, 실행한 테스트와 재현 명령을 기록한다. 체크포인트 체크섬, `/health`의 실제 엔진, WAV 변환 응답도 확인한다.
+별도 브랜치에서 작업한다. 진단 근거, 새로 발견한 문제, 적용·보류한 후보, 수정 전후 지표, 실행한 테스트와 재현 명령은 [HTI-Training](https://github.com/Team-Glitched/HTI-Training)의 `docs/`에 평가 보고서로 기록한다. 체크포인트 체크섬, `/health`의 실제 엔진, WAV 변환 응답도 확인한다.
 
 Dockerfile은 기존 체크포인트를 새 서버 이미지에 포함한다. 운영 반영은 HTI 이미지 빌드·배포 이후에 이루어진다. 배포 후 `/health`를 확인하고 앱에서 녹음 → 변환 → 피아노롤까지 점검한다. GitHub 푸시와 운영 배포는 프로젝트 담당자가 진행한다.

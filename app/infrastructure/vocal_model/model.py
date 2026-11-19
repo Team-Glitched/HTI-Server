@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from training.config import TrainingConfig
+from app.infrastructure.vocal_model.config import TrainingConfig
 
 
 def build_vocal_model(config: TrainingConfig):

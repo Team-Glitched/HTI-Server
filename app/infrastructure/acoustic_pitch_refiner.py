@@ -9,7 +9,7 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from training.hybrid import _centered_yin_track
+from app.infrastructure.vocal_model.yin_track import centered_yin_track
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -3332,7 +3332,7 @@ def extract_normalized_acoustic_tracks(
         return nan_track, zero_track, nan_track.copy(), zero_track.copy()
 
     norm_arr = arr * (0.5 / peak)
-    yin_midi, yin_conf = _centered_yin_track(norm_arr, sample_rate, frame_count, config)
+    yin_midi, yin_conf = centered_yin_track(norm_arr, sample_rate, frame_count, config)
     pesto_midi, pesto_conf = extract_pesto_track(
         norm_arr,
         sample_rate=sample_rate,
