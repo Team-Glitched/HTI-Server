@@ -3,10 +3,12 @@ FROM python:3.12-slim-bookworm AS audio-runtime
 ARG HTI_INSTALL_BASIC_PITCH=1
 
 # NUMBA_CACHE_DIR: librosa (Basic Pitch worker) caches numba code, and the root filesystem is
-# read-only in Kubernetes.
+# read-only in Kubernetes. NVIDIA_DRIVER_CAPABILITIES: the nvidia runtime mounts only the compute
+# driver libraries and nvidia-smi.
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    NUMBA_CACHE_DIR=/tmp/numba-cache
+    NUMBA_CACHE_DIR=/tmp/numba-cache \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
@@ -26,8 +28,10 @@ COPY pyproject.toml README.md ./
 COPY app ./app
 COPY third_party ./third_party
 COPY artifacts/checkpoints/humtrans-max-v4-factorized ./artifacts/checkpoints/humtrans-max-v4-factorized
-# CPU-only PyTorch: the default PyPI wheel on x86_64 pulls several GB of CUDA libraries.
-RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 'torch>=2.2,<3.0' \
+# CUDA 12.6 PyTorch: the last CUDA line whose wheels still carry Pascal (sm_60, runs on the GT 1030's
+# sm_61); 12.8+ and 13 drop it. Its nvidia-* libraries also serve the Basic Pitch worker's ONNX
+# Runtime (bundled_cuda_library_dirs). Without a GPU it runs on CPU.
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cu126 'torch==2.14.1' \
     && pip install --no-cache-dir '.[neural]'
 
 RUN mkdir -p /service/data/transcriptions && chown 10001:10001 /service/data/transcriptions

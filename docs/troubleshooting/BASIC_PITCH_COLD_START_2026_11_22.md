@@ -1,5 +1,7 @@
 # 새 Pod에서 Basic Pitch 첫 변환이 16초 걸리는 문제 (2026-11-22)
 
+> **해결됨:** 아래 "남은 작업"의 예열은 무음 한 번으로 끝내지 않고, 상주 Basic Pitch 워커 풀로 구현했습니다. 시작할 때 칸마다 워커를 띄워 모델 적재와 numba 캐시까지 마친 뒤 요청을 받으며, GPU로 계산합니다. 새 Pod의 첫 INSTRUMENT 20초 요청은 16.36초에서 0.56초가 됐습니다. 자세한 내용은 [HTI_GPU_INFERENCE_2026_11_22.md](HTI_GPU_INFERENCE_2026_11_22.md)에 있습니다.
+
 ## 증상
 
 HTI Pod를 새로 띄운 뒤 처음 들어온 Basic Pitch 변환이 평소보다 약 13.5초 더 걸린다. 처음 Basic Pitch를 쓰는 요청은 `soundKind=INSTRUMENT`이거나, `AUTO`가 반주·화음을 감지해 Basic Pitch로 보낸 요청이다. 두 번째 요청부터는 정상이다. HTI(허밍) 경로에서는 이런 현상이 없다.

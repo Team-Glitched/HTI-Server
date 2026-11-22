@@ -1,8 +1,7 @@
-# Runtime dependencies for the bundled Basic Pitch ONNX model.
+# Runtime dependencies for the bundled Basic Pitch ONNX model. install-basic-pitch.sh adds ONNX Runtime.
 librosa>=0.11,<0.12
 mir-eval>=0.6,<1
 numpy>=1.26,<2
-onnxruntime>=1.17,<2
 pretty-midi>=0.2.9,<1
 resampy>=0.2.2,<0.4.3
 scipy>=1.12,<2

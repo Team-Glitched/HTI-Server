@@ -12,6 +12,8 @@ import threading
 import numpy as np
 from scipy.signal import resample_poly
 
+from app.infrastructure.torch_device import torch_device
+
 LOGGER = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ENHANCEMENT_MODES = frozenset({"auto", "off", "denoise", "vocal", "speaker"})
@@ -125,6 +127,7 @@ def _get_gtcrn_model(checkpoint_path: Path):
         ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
         state = ckpt["model"] if isinstance(ckpt, dict) and "model" in ckpt else ckpt
         model.load_state_dict(state)
+        model.to(torch_device())
         window = torch.hann_window(512).pow(0.5)
         bundle = (model, window)
         _LOADED_MODELS[key] = bundle
@@ -146,7 +149,7 @@ def _get_hdemucs_model(checkpoint_path: Path):
         model = torchaudio.models.hdemucs_high(sources=["drums", "bass", "other", "vocals"])
         state = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
         model.load_state_dict(state)
-        model.eval()
+        model.eval().to(torch_device())
         _LOADED_MODELS[key] = model
         return model
 
@@ -166,7 +169,7 @@ def _get_convtasnet_model(checkpoint_path: Path):
         model = torchaudio.models.ConvTasNet(num_sources=2)
         state = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
         model.load_state_dict(state)
-        model.eval()
+        model.eval().to(torch_device())
         _LOADED_MODELS[key] = model
         return model
 
@@ -222,7 +225,7 @@ def _denoise_gtcrn(
         return_complex=True,
     )
     with torch.inference_mode():
-        out_real = model(torch.view_as_real(spec_in)[None])[0]
+        out_real = model(torch.view_as_real(spec_in)[None].to(torch_device()))[0].cpu()
     spec_out = torch.view_as_complex(out_real.contiguous())
     enh16 = torch.istft(
         spec_out,
@@ -282,9 +285,9 @@ def _separate_vocals_hdemucs(
     overlap = 44_100     # 1.0s linear crossfade
     total = len(norm_x44)
     if total <= chunk_len:
-        t_in = torch.from_numpy(norm_x44)[None, None, :].repeat(1, 2, 1)
+        t_in = torch.from_numpy(norm_x44)[None, None, :].repeat(1, 2, 1).to(torch_device())
         with torch.inference_mode():
-            voc44 = model(t_in)[0, 3].mean(dim=0).numpy()
+            voc44 = model(t_in)[0, 3].mean(dim=0).cpu().numpy()
     else:
         step = chunk_len - overlap
         acc = np.zeros(total, dtype=np.float64)
@@ -292,9 +295,9 @@ def _separate_vocals_hdemucs(
         for start in range(0, total, step):
             end = min(total, start + chunk_len)
             seg = norm_x44[start:end]
-            t_in = torch.from_numpy(seg)[None, None, :].repeat(1, 2, 1)
+            t_in = torch.from_numpy(seg)[None, None, :].repeat(1, 2, 1).to(torch_device())
             with torch.inference_mode():
-                voc_seg = model(t_in)[0, 3].mean(dim=0).numpy()
+                voc_seg = model(t_in)[0, 3].mean(dim=0).cpu().numpy()
             w = np.ones(len(voc_seg), dtype=np.float64)
             if start > 0:
                 fade = min(overlap, len(voc_seg) // 2)
@@ -323,7 +326,7 @@ def _separate_speaker_convtasnet(
     model = _get_convtasnet_model(checkpoint_path)
     x8 = _resample(samples, sample_rate, 8_000)
     with torch.inference_mode():
-        est = model(torch.from_numpy(x8)[None, None, :])[0].numpy()
+        est = model(torch.from_numpy(x8)[None, None, :].to(torch_device()))[0].cpu().numpy()
 
     s0, s1 = est[0], est[1]
     p0 = (float(np.dot(s0, x8)) / (float(np.dot(s0, s0)) + 1e-12)) * s0
