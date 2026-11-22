@@ -39,6 +39,7 @@ from app.infrastructure.vocal_model.periodicity import centered_rms, yin_periodi
 from app.infrastructure.vocal_model.sequence_decoder import SequenceDecoderConfig, decode_sequence
 from app.infrastructure.vocal_model.voicing_refiner import apply_voicing_refiner
 from app.infrastructure.vocal_model.yin_track import centered_yin_track
+from app.infrastructure.torch_device import torch_device
 
 LOGGER = logging.getLogger(__name__)
 # PESTO HCQT uses 2,048-sample reflect padding at 22,050 Hz (~93 ms).
@@ -99,7 +100,7 @@ class NeuralPitchExtractor:
         self.checkpoint_path = Path(checkpoint_path).resolve()
         if not self.checkpoint_path.is_file():
             raise FileNotFoundError(f"model checkpoint not found: {self.checkpoint_path}")
-        self.device = self._select_device(device)
+        self.device = torch_device() if device == "auto" else device
         checkpoint = torch.load(
             self.checkpoint_path, map_location=self.device, weights_only=True
         )
@@ -177,21 +178,11 @@ class NeuralPitchExtractor:
                 sample_rate=self.config.sample_rate,
                 frame_count=warmup_frames,
                 hop_length=self.config.hop_length,
-                device="cpu",
+                device=self.device,
                 checkpoint_path=pesto_ckpt,
             )
         except Exception:
             LOGGER.warning("PESTO preload failed; hybrid warmup skipped", exc_info=True)
-
-    def _select_device(self, requested: str) -> str:
-        if requested != "auto":
-            return requested
-        if self._torch.cuda.is_available():
-            return "cuda"
-        mps = getattr(self._torch.backends, "mps", None)
-        if mps is not None and mps.is_available():
-            return "mps"
-        return "cpu"
 
     def extract(
         self,
@@ -321,7 +312,7 @@ class NeuralPitchExtractor:
                     self.config.sample_rate,
                     len(features),
                     self.config,
-                    device="cpu",
+                    device=self.device,
                 )
                 rmvpe_enabled = _resolve_flag(self.use_rmvpe, "HTI_USE_RMVPE", True)
                 if rmvpe_enabled and default_rmvpe_checkpoint_path().is_file():
@@ -330,7 +321,7 @@ class NeuralPitchExtractor:
                         self.config.sample_rate,
                         len(features),
                         self.config.hop_length,
-                        device="cpu",
+                        device=self.device,
                     )
                 some_enabled = _resolve_flag(self.use_some, "HTI_USE_SOME", True)
                 if some_enabled and default_some_checkpoint_path().is_file():
@@ -339,7 +330,7 @@ class NeuralPitchExtractor:
                         self.config.sample_rate,
                         len(features),
                         self.config.hop_length,
-                        device="cpu",
+                        device=self.device,
                     )
 
                 has_multi = rmvpe_midi is not None and some_midi is not None

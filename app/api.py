@@ -29,7 +29,11 @@ def create_app(
     analysis_decoder: FfmpegAudioDecoder | None = None,
     basic_pitch: BasicPitchTranscriber | None = None,
     vocal_version: str | None = None,
+    concurrency: int = 1,
+    runtime: dict | None = None,
 ) -> FastAPI:
+    """``concurrency`` comes from the startup capacity plan (app.infrastructure.inference_capacity)
+    and equals the Basic Pitch pool size; ``runtime`` is that plan, reported by /health."""
     app = FastAPI(
         title="HTI MIDI Service",
         version="0.1.0",
@@ -43,8 +47,7 @@ def create_app(
         allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
-    inference_slots = max(1, int(os.getenv("HTI_MAX_CONCURRENT_TRANSFORMS", "1")))
-    inference_semaphore = asyncio.Semaphore(inference_slots)
+    inference_semaphore = asyncio.Semaphore(max(1, concurrency))
 
     @app.get("/", include_in_schema=False)
     async def index() -> dict[str, str]:
@@ -57,8 +60,8 @@ def create_app(
         }
 
     @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok", "engine": engine_name}
+    async def health() -> dict:
+        return {"status": "ok", "engine": engine_name, **({"runtime": runtime} if runtime else {})}
 
     @app.post("/api/v1/clips/{clipId}/hti-transform")
     async def transform_clip(

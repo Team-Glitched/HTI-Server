@@ -35,13 +35,31 @@ API 명세는 `http://localhost:8000/docs`, 상태와 실제 활성 엔진은 `G
 `HTI_MODEL_PATH`를 지정한다.
 
 Docker로 실행할 수도 있다. 이미지는 UID 10001로 실행되므로 마운트한 `data/`에 그 사용자가
-쓸 수 있어야 한다(Linux에서는 `--user "$(id -u):$(id -g)"`로 맞춘다). PyTorch는 CPU 빌드만
-설치한다.
+쓸 수 있어야 한다(Linux에서는 `--user "$(id -u):$(id -g)"`로 맞춘다). PyTorch는 CUDA 12.6 빌드
+(2.14.1)를 설치한다. GPU가 없으면 CPU로 돈다. GPU를 쓰려면 NVIDIA Container Toolkit이 있는
+호스트에서 `--gpus all`을 붙인다.
 
 ```bash
 docker build -t hti-midi-service .
-docker run --rm -p 8000:8000 -v "$PWD/data:/service/data" hti-midi-service
+docker run --rm --gpus all -p 8000:8000 -v "$PWD/data:/service/data" hti-midi-service
 ```
+
+### 장치, 모델 사전 적재, 동시 처리
+
+- `HTI_DEVICE`(`auto`·`cuda`·`mps`·`cpu`)가 정한 한 장치에서 v4 신경망, GTCRN 잡음 제거, PESTO,
+  (가중치가 있으면) RMVPE·SOME·HDemucs·Conv-TasNet이 모두 돈다. `auto`는 CUDA → MPS → CPU 순이고,
+  명시한 장치가 없으면 시작에 실패한다. Basic Pitch는 별도 환경의 ONNX Runtime이 같은 장치를 쓴다
+  (CUDA면 `CUDAExecutionProvider`, 그 외 CPU).
+- 서버는 요청을 받기 전에 모든 모델을 적재하고 한 번씩 실행한다. Basic Pitch는 요청마다 프로세스를
+  띄우지 않고, 동시 처리 칸마다 상주 워커 하나를 띄워 모델을 올리고 짧은 화음으로 예열한다(numba
+  JIT 캐시도 이때 만들어진다). 그래서 `/health`가 응답하는 시점에는 첫 요청도 평소 속도로 처리된다.
+- 동시 처리 수는 `HTI_CONCURRENCY_CANDIDATES`(기본 `1,2,3,4`) 중에서 시작 시 고른다. CUDA에서는
+  60초 입력 한 건의 HTI 활성 메모리(VRAM·프로세스 메모리)를 측정하고, Basic Pitch 워커를 하나씩
+  추가하며 실제 사용량을 잰다. 다음 후보가 `HTI_VRAM_BUDGET_FRACTION`(기본 0.85)×VRAM과
+  `HTI_MEMORY_BUDGET_FRACTION`(기본 0.85)×컨테이너 메모리 한도 안에 들어갈 때만 늘린다. 한 칸도
+  들어가지 않으면 시작에 실패한다. CPU·MPS에서는 가장 작은 후보를 쓴다. 넘치는 요청은 서비스
+  안에서 대기한다.
+- `GET /health`의 `runtime`에 고른 장치·동시 처리 수·측정값이 나온다.
 
 ### 운영 배포
 
@@ -183,7 +201,10 @@ Spring에서 `POST /api/v1/audio-analysis`를 호출한다. multipart에 `audio`
 `engineVersion`은 Spring에서 원본 클립에 연결해 저장한다. 이 엔드포인트는
 변환 파일을 별도로 남기지 않는다.
 
-기존 Python 환경과 별도로 Basic Pitch 실행 환경을 만든다.
+기존 Python 환경과 별도로 Basic Pitch 실행 환경을 만든다. Linux x86_64에서는 ONNX Runtime GPU
+1.26.0(CUDA 12용 마지막 PyPI 빌드, Pascal 지원)을, 그 외에서는 CPU 빌드를 설치한다. CUDA·cuDNN
+라이브러리는 따로 설치하지 않고 메인 환경의 PyTorch가 설치한 `nvidia-*` 패키지를 `LD_LIBRARY_PATH`로
+빌려 쓴다.
 
 ```bash
 python3.11 -m venv .venv-basic-pitch
