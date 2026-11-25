@@ -1,6 +1,6 @@
 # HTI Audio Noise, Accompaniment & Speaker Separation (`enhance`)
 
-## 1. Architecture & Routing (`convert/infrastructure/audio_enhancer.py`)
+## 1. Architecture & Routing (`app/convert/infrastructure/audio_enhancer.py`)
 Optional preprocessing executes before quiet-input normalization and pitch extraction while keeping short/silent edge guards untouched (`_MIN_ENHANCE_SAMPLES = 2,048`, peak `< 1e-4` bypassed safely):
 
 - **Form field / API parameter**: `enhance: "auto" | "off" | "denoise" | "vocal" | "speaker"` on `POST /api/v1/clips/{clipId}/hti-transform` (default `"auto"`, validated to HTTP `422` on invalid values).
@@ -9,7 +9,7 @@ Optional preprocessing executes before quiet-input normalization and pitch extra
   1. Clean solo humming (`yp_act >= 0.96` and `bg_flat < 0.08`) is passed untouched (`"none"`) so studio-clean pitch contours suffer zero distortion.
   2. Musical accompaniment bleed (`hdemucs` available, `yp_act < 0.90`, `snr_db < 22.0`, `bg_flat < 0.12`, `bg_crest > 18.0`, `noise_ratio >= 0.12`) routes through `HDemucs` (`+ GTCRN` if residual background remains).
   3. Fan, room, or broadband hiss (`noise_ratio >= 0.025` or `snr_db < 26.0 and yp_act < 0.94`) routes through `GTCRN`.
-- **Degraded environment safety**: `GTCRN` weights are bundled in `nn_models/gtcrn/weights/model_trained_on_dns3.tar` (`HTI_GTCRN_MODEL_PATH`). When optional `HDemucs` (`HTI_HDEMUCS_MODEL_PATH`) or `Conv-TasNet` (`HTI_CONVTASNET_MODEL_PATH`) checkpoints are absent, `vocal` and `speaker` gracefully fall back to `GTCRN` (`"gtcrn"`) or `"none"`.
+- **Degraded environment safety**: `GTCRN` weights are bundled in `app/models/gtcrn/weights/model_trained_on_dns3.tar` (`HTI_GTCRN_MODEL_PATH`). When optional `HDemucs` (`HTI_HDEMUCS_MODEL_PATH`) or `Conv-TasNet` (`HTI_CONVTASNET_MODEL_PATH`) checkpoints are absent, `vocal` and `speaker` gracefully fall back to `GTCRN` (`"gtcrn"`) or `"none"`.
 
 ## 2. Clean Non-Regression (`outputs/hti-test/fable/noise-separation-eval.json`)
 Evaluated after final refiner updates (`vocal-v4-final.pt` default):

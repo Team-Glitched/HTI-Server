@@ -1,5 +1,4 @@
 import io
-import os
 import shutil
 import tempfile
 import unittest
@@ -8,14 +7,16 @@ import wave
 from pathlib import Path
 
 import numpy as np
-from fastapi.testclient import TestClient
 
-from app.api import create_app
-from convert.application.transcribe import TranscribeAudio
-from convert.domain.models import MidiNote, TranscriptionResult
-from convert.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
-from convert.infrastructure.file_transcription_store import FileTranscriptionStore
-from convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
+from app.convert.application.transcribe import TranscribeAudio
+from app.convert.domain.models import MidiNote, TranscriptionResult
+from app.convert.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
+from app.convert.infrastructure.file_transcription_store import FileTranscriptionStore
+from app.convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
+from app.load_env import DEFAULT_MODEL_PATH, load_env
+from app.model_manager import build_pitch_extractor
+from app.weight import V4_CHECKPOINT
+from tests.support import api_client
 
 
 class FakeTranscriber:
@@ -33,10 +34,10 @@ class ApiTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         root = Path(self.temporary.name)
-        self.client = TestClient(
-            create_app(
-                FakeTranscriber(), FileTranscriptionStore(root / "results"), "fake"
-            )
+        self.client = api_client(
+            transcriber=FakeTranscriber(),
+            store=FileTranscriptionStore(root / "results"),
+            engine_name="fake",
         )
 
     def tearDown(self) -> None:
@@ -92,12 +93,7 @@ class ApiTest(unittest.TestCase):
         self.assertIn("{clipId}", response.json()["transformEndpoint"])
 
     def test_short_60ms_wav_through_real_transcribe_pipeline_returns_200_never_500(self) -> None:
-        ckpt = (
-            Path(__file__).resolve().parents[1]
-            / "weight"
-            / "humtrans-max-v4-factorized"
-            / "vocal-v4-final.pt"
-        )
+        ckpt = V4_CHECKPOINT
         if shutil.which("ffmpeg") is None or not ckpt.is_file():
             self.skipTest("ffmpeg and vocal-v4-final.pt required")
 
@@ -112,12 +108,10 @@ class ApiTest(unittest.TestCase):
             wf.writeframes(pcm.tobytes())
 
         extractor = NeuralPitchExtractor(ckpt, device="cpu", use_rmvpe=False, use_some=False)
-        client = TestClient(
-            create_app(
-                TranscribeAudio(FfmpegAudioDecoder(), extractor),
-                FileTranscriptionStore(Path(self.temporary.name) / "real_results"),
-                extractor.name,
-            )
+        client = api_client(
+            transcriber=TranscribeAudio(FfmpegAudioDecoder(), extractor),
+            store=FileTranscriptionStore(Path(self.temporary.name) / "real_results"),
+            engine_name=extractor.name,
         )
         response = client.post(
             "/api/v1/clips/77/hti-transform",
@@ -147,61 +141,24 @@ class ApiTest(unittest.TestCase):
             self.assertEqual(200, ok.status_code)
 
     def test_build_pitch_extractor_respects_hti_model_path_and_yin_fallback(self) -> None:
-        import app.main as main_mod
-
         override = Path(self.temporary.name) / "vocal-v4-multicorpus.pt"
         override.write_bytes(b"stub")
-        with (
-            patch.dict(
-                os.environ,
-                {"HTI_MODEL_PATH": str(override), "HTI_PITCH_ENGINE": "neural"},
-                clear=False,
-            ),
-            patch("convert.infrastructure.neural_pitch_extractor.NeuralPitchExtractor") as mock_extractor,
-        ):
-            main_mod._build_pitch_extractor()
+        target = "app.convert.infrastructure.neural_pitch_extractor.NeuralPitchExtractor"
+        with patch(target) as mock_extractor:
+            build_pitch_extractor(load_env({"HTI_MODEL_PATH": str(override), "HTI_PITCH_ENGINE": "neural"}))
             mock_extractor.assert_called_once()
             self.assertEqual(override, mock_extractor.call_args.args[0])
 
-        clean_env = dict(os.environ)
-        clean_env.pop("HTI_MODEL_PATH", None)
-        clean_env["HTI_PITCH_ENGINE"] = "neural"
-        with (
-            patch.dict(os.environ, clean_env, clear=True),
-            patch("convert.infrastructure.neural_pitch_extractor.NeuralPitchExtractor") as mock_extractor,
-        ):
-            main_mod._build_pitch_extractor()
-            expected_default = (
-                main_mod.PROJECT_ROOT
-                / "weight"
-                / "humtrans-max-v4-factorized"
-                / "vocal-v4-final.pt"
-            )
-            self.assertEqual(expected_default, mock_extractor.call_args.args[0])
+        with patch(target) as mock_extractor:
+            build_pitch_extractor(load_env({"HTI_PITCH_ENGINE": "neural"}))
+            self.assertEqual(DEFAULT_MODEL_PATH, mock_extractor.call_args.args[0])
+            self.assertTrue(DEFAULT_MODEL_PATH.is_file())
 
-        with patch.dict(
-            os.environ,
-            {
-                "HTI_PITCH_ENGINE": "neural",
-                "HTI_MODEL_PATH": "/nonexistent/missing.pt",
-                "HTI_ALLOW_YIN_FALLBACK": "true",
-            },
-            clear=False,
-        ):
-            fallback = main_mod._build_pitch_extractor()
-            self.assertEqual("yin-baseline-v1", fallback.name)
-
-        with patch.dict(
-            os.environ,
-            {
-                "HTI_PITCH_ENGINE": "neural",
-                "HTI_MODEL_PATH": "/nonexistent/missing.pt",
-                "HTI_ALLOW_YIN_FALLBACK": "false",
-            },
-            clear=False,
-        ):
-            with self.assertRaises(RuntimeError):
-                main_mod._build_pitch_extractor()
+        missing = {"HTI_PITCH_ENGINE": "neural", "HTI_MODEL_PATH": "/nonexistent/missing.pt"}
+        fallback = build_pitch_extractor(load_env({**missing, "HTI_ALLOW_YIN_FALLBACK": "true"}))
+        self.assertEqual("yin-baseline-v1", fallback.name)
+        with self.assertRaises(RuntimeError):
+            build_pitch_extractor(load_env({**missing, "HTI_ALLOW_YIN_FALLBACK": "false"}))
 
 
 if __name__ == "__main__":

@@ -11,17 +11,19 @@
 
 ## 코드 진입점
 
-- `app/main.py` · 기본 엔진과 체크포인트 로딩
-- `app/api.py` · HTTP 요청 검증, 변환 실행과 결과 저장
-- `convert/infrastructure/ffmpeg_audio_decoder.py` · 오디오 디코딩
-- `convert/infrastructure/neural_pitch_extractor.py` · v4 모델 추론과 보정 적용
-- `nn_models/hti_vocal/` · 모델 구조, 특징 추출, 발성·음높이 후처리(학습 저장소와 공유)
-- `convert/application/transcribe.py` · 프레임을 노트로 묶고 MIDI tick으로 변환
+- `app/main.py` · 진입점: 환경변수 설정, 모델 로딩, 라우터 등록
+- `app/load_env.py` · 환경변수(`HTI_*`) 읽기와 검증
+- `app/model_manager.py` · 기본 엔진과 체크포인트 로딩, 모델 관리
+- `app/router.py` · HTTP 요청 검증, 변환 실행과 결과 저장
+- `app/convert/infrastructure/ffmpeg_audio_decoder.py` · 오디오 디코딩
+- `app/convert/infrastructure/neural_pitch_extractor.py` · v4 모델 추론과 보정 적용
+- `app/models/hti_vocal/` · 모델 구조, 특징 추출, 발성·음높이 후처리(학습 저장소와 공유)
+- `app/convert/application/transcribe.py` · 프레임을 노트로 묶고 MIDI tick으로 변환
 - `tests/` · 테스트. `python -m unittest discover -s tests -v`로 실행한다.
 
 ## 유지할 계약
 
-기본 엔진 `hti-vocal-neural-v4`와 `weight/humtrans-max-v4-factorized/vocal-v4-final.pt`를 유지한다. 체크포인트 SHA-256은 `5b2c27a2bd93833984cdd30a81de992f194a2a1fac6a9d6e471caf17845ee888`이다. 재학습, 파인튜닝, 가중치 변경, 체크포인트 교체 없이 입력 검사와 추론 전후 처리 범위에서 개선한다. 기존 API 경로, multipart 필드, 응답 형태를 유지한다.
+기본 엔진 `hti-vocal-neural-v4`와 `app/weight/humtrans-max-v4-factorized/vocal-v4-final.pt`를 유지한다. 체크포인트 SHA-256은 `5b2c27a2bd93833984cdd30a81de992f194a2a1fac6a9d6e471caf17845ee888`이다. 재학습, 파인튜닝, 가중치 변경, 체크포인트 교체 없이 입력 검사와 추론 전후 처리 범위에서 개선한다. 기존 API 경로, multipart 필드, 응답 형태를 유지한다.
 
 ## 이전 측정과 검증 기준
 

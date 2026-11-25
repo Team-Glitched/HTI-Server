@@ -1,7 +1,7 @@
 import unittest
-from unittest.mock import patch
 
-from convert.infrastructure.inference_capacity import Usage, parse_candidates, plan_capacity, size_slots
+from app.convert.infrastructure.inference_capacity import Usage, plan_capacity, size_slots
+from app.load_env import load_env
 
 
 class FakeCard:
@@ -47,10 +47,11 @@ class SizeSlotsTest(unittest.TestCase):
                        request=Usage(900, 0), budget=Usage(1_000, 10_000))
 
     def test_candidates_are_sorted_unique_positive_integers(self):
-        self.assertEqual((1, 2, 4), parse_candidates("4, 1,2,2"))
+        settings = load_env({"HTI_CONCURRENCY_CANDIDATES": "4, 1,2,2"})
+        self.assertEqual((1, 2, 4), settings.concurrency_candidates)
         for text in ("", "0,1", "two"):
             with self.subTest(text=text), self.assertRaises(ValueError):
-                parse_candidates(text)
+                load_env({"HTI_CONCURRENCY_CANDIDATES": text})
 
     def test_without_cuda_the_smallest_candidate_runs(self):
         class Pool:
@@ -60,8 +61,8 @@ class SizeSlotsTest(unittest.TestCase):
                 self.started += count
 
         pool = Pool()
-        with patch.dict("os.environ", {"HTI_CONCURRENCY_CANDIDATES": "3,2"}):
-            plan = plan_capacity(transcriber=None, basic_pitch=pool, device="cpu", sample_rate=22_050)
+        plan = plan_capacity(transcriber=None, basic_pitch=pool, device="cpu", sample_rate=22_050,
+                             candidates=(2, 3), vram_budget_fraction=0.85, memory_budget_fraction=0.85)
         self.assertEqual((2, 2), (plan.concurrency, pool.started))
 
 

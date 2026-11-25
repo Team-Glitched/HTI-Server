@@ -1,82 +1,42 @@
+"""Application entrypoint (``uvicorn app.main:app``): settings from the environment, the models they
+select, and the API router."""
 from __future__ import annotations
 
-import atexit
-import hashlib
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 import logging
-import os
-from pathlib import Path
 
-from app.api import create_app
-from convert.application.transcribe import TranscribeAudio
-from convert.infrastructure.basic_pitch import BasicPitchTranscriber, bundled_cuda_library_dirs
-from convert.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
-from convert.infrastructure.file_transcription_store import FileTranscriptionStore
-from convert.infrastructure.inference_capacity import plan_capacity
-from convert.infrastructure.yin_pitch_extractor import YinPitchExtractor
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-LOGGER = logging.getLogger(__name__)
+from app.load_env import load_env
+from app.model_manager import ModelManager
+from app.router import create_router
+
 logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s: %(message)s")
 
+settings = load_env()
+# Loaded at import, before uvicorn accepts a request, so the Pod becomes Ready only with every model.
+models = ModelManager.load(settings)
 
-def _build_pitch_extractor():
-    if os.getenv("HTI_PITCH_ENGINE", "neural").lower() == "yin":
-        return YinPitchExtractor()
-    checkpoint = Path(
-        os.getenv(
-            "HTI_MODEL_PATH",
-            str(
-                PROJECT_ROOT
-                / "weight"
-                / "humtrans-max-v4-factorized"
-                / "vocal-v4-final.pt"
-            ),
-        )
-    )
-    try:
-        from convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
 
-        return NeuralPitchExtractor(
-            checkpoint,
-            normalize_quiet_input=(
-                os.getenv("HTI_NORMALIZE_QUIET_INPUT", "true").lower() == "true"
-            ),
-        )
-    except Exception as exc:
-        allow_fallback = os.getenv("HTI_ALLOW_YIN_FALLBACK", "false").lower() in {
-            "1",
-            "true",
-            "yes",
-        }
-        if not allow_fallback:
-            raise RuntimeError(
-                "Neural model unavailable. Set HTI_ALLOW_YIN_FALLBACK=true only "
-                "when degraded YIN operation is acceptable."
-            ) from exc
-        LOGGER.warning("Neural model unavailable; using explicit YIN fallback: %s", exc)
-        return YinPitchExtractor()
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    models.close()
 
-# Everything below runs before uvicorn accepts a request, so the Pod becomes Ready only with every
-# model loaded: the vocal model, GTCRN and PESTO (NeuralPitchExtractor warms them up) and the
-# warmed Basic Pitch workers that plan_capacity starts.
-decoder = FfmpegAudioDecoder()
-pitch_extractor = _build_pitch_extractor()
-transcriber = TranscribeAudio(decoder, pitch_extractor)
-store = FileTranscriptionStore(PROJECT_ROOT / "data" / "transcriptions")
-device = getattr(pitch_extractor, "device", "cpu")
-basic_pitch = BasicPitchTranscriber(
-    os.getenv("HTI_BASIC_PITCH_PYTHON"),
-    device=device,
-    library_dirs=bundled_cuda_library_dirs() if device == "cuda" else (),
+
+app = FastAPI(
+    title="HTI MIDI Service",
+    version="0.1.0",
+    description="Convert monophonic humming or singing audio to adlips-compatible MIDI JSON.",
+    lifespan=lifespan,
 )
-atexit.register(basic_pitch.close)
-plan = plan_capacity(transcriber, basic_pitch, device, decoder.sample_rate)
-checkpoint = getattr(pitch_extractor, "checkpoint_path", None)
-digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()[:12] if checkpoint else None
-app = create_app(
-    transcriber, store, pitch_extractor.name, analysis_decoder=decoder,
-    basic_pitch=basic_pitch,
-    vocal_version=f"{pitch_extractor.name}-{digest}" if digest else pitch_extractor.name,
-    concurrency=plan.concurrency,
-    runtime={**plan.as_dict(), "basicPitchProviders": basic_pitch.providers},
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(settings.cors_origins),
+    allow_credentials=settings.cors_origins != ("*",),
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
 )
+app.include_router(create_router(models))

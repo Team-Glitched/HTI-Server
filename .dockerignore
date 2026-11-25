@@ -5,3 +5,10 @@ tests
 data
 build
 logs
+# Local-only HTI checkpoints and mounted optional weights stay out of the image.
+app/weight/*/*
+!app/weight/humtrans-max-v4-factorized/vocal-v4-final.pt
+app/models/rmvpe/weights
+app/models/some/weights
+app/models/hdemucs
+app/models/convtasnet

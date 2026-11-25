@@ -2,11 +2,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
-from fastapi.testclient import TestClient
-from app.api import create_app
-from convert.domain.models import MidiNote, TranscriptionResult
-from convert.infrastructure.file_transcription_store import FileTranscriptionStore
-from convert.infrastructure.basic_pitch import BasicPitchUnavailable
+from app.convert.domain.models import MidiNote, TranscriptionResult
+from app.convert.infrastructure.file_transcription_store import FileTranscriptionStore
+from app.convert.infrastructure.basic_pitch import BasicPitchUnavailable
+from tests.support import api_client
 from tests.test_signal_routing import tone, audio
 
 
@@ -23,13 +22,11 @@ class AutoTransformTest(unittest.TestCase):
             vocal.from_audio.return_value = result
             instrument.execute.return_value = result
             with tempfile.TemporaryDirectory() as folder:
-                client = TestClient(
-                    create_app(
-                        vocal,
-                        FileTranscriptionStore(Path(folder)),
-                        analysis_decoder=decoder,
-                        basic_pitch=instrument,
-                    )
+                client = api_client(
+                    transcriber=vocal,
+                    store=FileTranscriptionStore(Path(folder)),
+                    decoder=decoder,
+                    basic_pitch=instrument,
                 )
                 response = client.post(
                     "/api/v1/clips/1/hti-transform",
@@ -58,13 +55,11 @@ class AutoTransformTest(unittest.TestCase):
         instrument = Mock()
         instrument.execute.side_effect = BasicPitchUnavailable("unavailable")
         with tempfile.TemporaryDirectory() as folder:
-            client = TestClient(
-                create_app(
-                    vocal,
-                    FileTranscriptionStore(Path(folder)),
-                    analysis_decoder=decoder,
-                    basic_pitch=instrument,
-                )
+            client = api_client(
+                transcriber=vocal,
+                store=FileTranscriptionStore(Path(folder)),
+                decoder=decoder,
+                basic_pitch=instrument,
             )
             r = client.post(
                 "/api/v1/clips/1/hti-transform",
@@ -82,13 +77,11 @@ class AutoTransformTest(unittest.TestCase):
         vocal = Mock()
         instrument = Mock()
         with tempfile.TemporaryDirectory() as folder:
-            client = TestClient(
-                create_app(
-                    vocal,
-                    FileTranscriptionStore(Path(folder)),
-                    analysis_decoder=decoder,
-                    basic_pitch=instrument,
-                )
+            client = api_client(
+                transcriber=vocal,
+                store=FileTranscriptionStore(Path(folder)),
+                decoder=decoder,
+                basic_pitch=instrument,
             )
             for kind in ["AUTO", "INVALID"]:
                 r = client.post(

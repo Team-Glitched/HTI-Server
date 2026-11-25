@@ -6,13 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from fastapi.testclient import TestClient
-
-from app.api import create_app
-from convert.domain.models import AudioBuffer, MidiNote, TranscriptionOptions, TranscriptionResult
-from convert.infrastructure.basic_pitch import event_notes
-from convert.infrastructure.ffmpeg_audio_decoder import AudioDecodeError, FfmpegAudioDecoder
-from convert.infrastructure.file_transcription_store import FileTranscriptionStore
+from app.convert.domain.models import AudioBuffer, MidiNote, TranscriptionOptions, TranscriptionResult
+from app.convert.infrastructure.basic_pitch import event_notes
+from app.convert.infrastructure.ffmpeg_audio_decoder import AudioDecodeError, FfmpegAudioDecoder
+from app.convert.infrastructure.file_transcription_store import FileTranscriptionStore
+from tests.support import api_client
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")
@@ -55,8 +53,8 @@ class AudioAnalysisTest(unittest.TestCase):
             120, 480, 500, (MidiNote(60, 0, 480, 100), MidiNote(64, 0, 480, 100)), "poly")
         with tempfile.TemporaryDirectory() as folder:
             store = FileTranscriptionStore(Path(folder))
-            client = TestClient(create_app(vocal, store, analysis_decoder=decoder,
-                                           basic_pitch=instrument, vocal_version="vocal-v1"))
+            client = api_client(transcriber=vocal, store=store, decoder=decoder,
+                                basic_pitch=instrument, vocal_version="vocal-v1")
             fields = {"bpm": "120", "ppq": "480", "offsetMs": "1000", "durationMs": "500"}
             files = {"audio": ("clip.wav", b"audio", "audio/wav")}
             response = client.post("/api/v1/audio-analysis", files=files,

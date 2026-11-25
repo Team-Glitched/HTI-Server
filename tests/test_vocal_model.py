@@ -4,22 +4,22 @@ import unittest
 
 import numpy as np
 
-from nn_models.hti_vocal.config import TrainingConfig
-from nn_models.hti_vocal.features import log_mel_spectrogram, mel_filterbank
-from nn_models.hti_vocal.model import build_vocal_model
-from nn_models.hti_vocal.octave_fusion import OctaveFusionConfig, apply_octave_fusion
-from nn_models.hti_vocal.periodicity import yin_periodicity
-from nn_models.hti_vocal.sequence_decoder import (
+from app.models.hti_vocal.config import TrainingConfig
+from app.models.hti_vocal.features import log_mel_spectrogram, mel_filterbank
+from app.models.hti_vocal.model import build_vocal_model
+from app.models.hti_vocal.octave_fusion import OctaveFusionConfig, apply_octave_fusion
+from app.models.hti_vocal.periodicity import yin_periodicity
+from app.models.hti_vocal.sequence_decoder import (
     SequenceDecoderConfig,
     centered_mean,
     decode_sequence,
     decode_voicing,
 )
-from nn_models.hti_vocal.voicing_refiner import (
+from app.models.hti_vocal.voicing_refiner import (
     apply_voicing_refiner,
     build_refiner_features,
 )
-from nn_models.hti_vocal.yin_track import centered_yin_track
+from app.models.hti_vocal.yin_track import centered_yin_track
 
 
 class ModelConfigTests(unittest.TestCase):

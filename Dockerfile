@@ -17,7 +17,7 @@ RUN apt-get update \
 
 WORKDIR /service
 # Only the installer and its requirements, so code changes keep this slow layer cached.
-COPY nn_models/basic_pitch/install-basic-pitch.sh nn_models/basic_pitch/requirements.txt /service/basic-pitch-setup/
+COPY app/models/basic_pitch/install-basic-pitch.sh app/models/basic_pitch/requirements.txt /service/basic-pitch-setup/
 RUN if [ "$HTI_INSTALL_BASIC_PITCH" = "1" ]; then \
         /usr/bin/python3.11 -m venv /opt/basic-pitch \
         && sh basic-pitch-setup/install-basic-pitch.sh /opt/basic-pitch/bin/python; \
@@ -26,10 +26,8 @@ ENV HTI_BASIC_PITCH_PYTHON=/opt/basic-pitch/bin/python
 
 FROM audio-runtime AS service
 COPY pyproject.toml README.md ./
+# The API, conversion flow, model code and weights; .dockerignore keeps out local-only checkpoints.
 COPY app ./app
-COPY convert ./convert
-COPY nn_models ./nn_models
-COPY weight/humtrans-max-v4-factorized/vocal-v4-final.pt ./weight/humtrans-max-v4-factorized/vocal-v4-final.pt
 # CUDA 12.6 PyTorch: the last CUDA line whose wheels still carry Pascal (sm_60, runs on the GT 1030's
 # sm_61); 12.8+ and 13 drop it. Its nvidia-* libraries also serve the Basic Pitch worker's ONNX
 # Runtime (bundled_cuda_library_dirs). Without a GPU it runs on CPU.

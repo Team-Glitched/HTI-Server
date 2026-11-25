@@ -2,8 +2,8 @@ import math
 from statistics import median
 import unittest
 
-from convert.application.transcribe import TranscribeAudio
-from convert.domain.models import AudioBuffer, PitchFrame, PitchTrack, TranscriptionOptions
+from app.convert.application.transcribe import TranscribeAudio
+from app.convert.domain.models import AudioBuffer, PitchFrame, PitchTrack, TranscriptionOptions
 
 
 class FakeDecoder:

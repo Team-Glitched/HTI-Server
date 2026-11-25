@@ -29,7 +29,7 @@ into `/opt/basic-pitch`, separately from PyTorch/HTI. To run on the host:
 
 ```sh
 python3.11 -m venv .venv-basic-pitch
-sh nn_models/basic_pitch/install-basic-pitch.sh .venv-basic-pitch/bin/python
+sh app/models/basic_pitch/install-basic-pitch.sh .venv-basic-pitch/bin/python
 HTI_BASIC_PITCH_PYTHON="$PWD/.venv-basic-pitch/bin/python" .venv/bin/python -m uvicorn app.main:app --port 8000
 ```
 

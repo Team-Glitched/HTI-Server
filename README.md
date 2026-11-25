@@ -11,21 +11,26 @@ AI 서버다. 제품 UI는 제공하지 않으며 HTTP API로만 사용한다. �
 이 저장소는 서버 운영(추론·API·배포)만 담는다. 모델 학습·평가 코드, 실험 설정,
 평가 리포트와 연구용 체크포인트는
 [`Team-Glitched/HTI-Training`](https://github.com/Team-Glitched/HTI-Training)에 있다.
-학습 저장소는 이 서버 패키지의 모델 코드(`nn_models/hti_vocal/`)와 추론 모듈을 그대로
+학습 저장소는 이 서버 패키지의 모델 코드(`app/models/hti_vocal/`)와 추론 모듈을 그대로
 가져다 쓰므로, 체크포인트 형식과 모델 구조는 이 저장소가 기준이다.
 
 ## 구조
 
+모든 서버 코드와 가중치는 `app` 패키지 안에 있다.
+
 | 경로 | 역할 |
 |---|---|
-| `app/` | API 정의(`api.py`)와 시작 시 모델·변환 구성요소를 불러오는 진입점(`main.py`) |
-| `convert/` | 변환 처리: 도메인 타입(`domain/`), 변환 흐름·AUTO 분기(`application/`), 디코딩·음높이 추출·보정·전처리·Basic Pitch 워커 풀·동시 처리 계산(`infrastructure/`) |
-| `nn_models/` | 모델 코드와 그 가중치: HTI v4 신경망(`hti_vocal/`), GTCRN·PESTO(`weights/` 포함), RMVPE·SOME(가중치는 선택, `weights/`에 마운트), Basic Pitch 워커와 설치 스크립트(`basic_pitch/`) |
-| `weight/` | HTI 가중치. 운영 체크포인트 `humtrans-max-v4-factorized/vocal-v4-final.pt` |
-| `data/transcriptions/` | 변환 결과 JSON (실행 중 생성) |
+| `app/main.py` | 진입점(`uvicorn app.main:app`). 환경변수 설정을 불러오고, 모델을 불러온 뒤 FastAPI 앱·CORS를 만들고 라우터를 등록한다 |
+| `app/load_env.py` | 서비스가 읽는 모든 환경변수(`HTI_*`)를 한 번에 읽고 검증해 `Settings`로 돌려준다. 다른 모듈은 환경변수를 읽지 않는다 |
+| `app/router.py` | 라우팅 정의: 요청 검증, 변환 호출, 응답 형식 |
+| `app/model_manager.py` | `ModelManager`: 설정대로 모델과 변환 구성요소(추출기, 디코더, Basic Pitch 워커 풀, 동시 처리 수, 결과 저장소)를 불러와 라우터에 제공하고 종료 시 정리한다 |
+| `app/convert/` | 변환 처리: 도메인 타입(`domain/`), 변환 흐름·AUTO 분기(`application/`), 디코딩·음높이 추출·보정·전처리·Basic Pitch 워커 풀·동시 처리 계산·결과 저장(`infrastructure/`) |
+| `app/models/` | 모델 코드와 그 가중치(`<모델>/weights/`): HTI v4 신경망(`hti_vocal/`), GTCRN·PESTO, RMVPE·SOME(가중치는 선택), Basic Pitch 워커와 설치 스크립트(`basic_pitch/`) |
+| `app/weight/` | HTI 가중치. 운영 체크포인트 `humtrans-max-v4-factorized/vocal-v4-final.pt` (`V4_CHECKPOINT`) |
 | `tests/`, `docs/` | 테스트, 설계·운영 문서 |
 
-의존 방향은 `app` → `convert` → `nn_models`다.
+의존 방향은 `main` → `load_env`·`model_manager`·`router` → `convert` → `models`·`weight`다.
+변환 결과 JSON은 실행 중 `data/transcriptions/`에 저장된다(저장소에는 없으며 시작 시 생성).
 
 ## 실행
 
@@ -97,7 +102,7 @@ docker run --rm --gpus all -p 8000:8000 -v "$PWD/data:/service/data" hti-midi-se
 ### 운영 체크포인트
 
 이미지에 포함되는 기본 가중치는
-`weight/humtrans-max-v4-factorized/vocal-v4-final.pt` 하나다.
+`app/weight/humtrans-max-v4-factorized/vocal-v4-final.pt` 하나다.
 
 - SHA-256: `5b2c27a2bd93833984cdd30a81de992f194a2a1fac6a9d6e471caf17845ee888`
 - 형식: PyTorch 체크포인트(`modelState`, `config`, `sequenceDecoder`, 선택 항목
@@ -107,9 +112,9 @@ docker run --rm --gpus all -p 8000:8000 -v "$PWD/data:/service/data" hti-midi-se
 
 다른 체크포인트(연구용 v4-acoustic, v8 multicorpus 등)는 HTI-Training 저장소에서
 받아 볼륨으로 마운트하고 `HTI_MODEL_PATH`로 지정한다. 선택 가중치 RMVPE
-(`nn_models/rmvpe/weights/rmvpe.pt`), SOME(`nn_models/some/weights/model.ckpt`와 `config.yaml`),
-HDemucs·Conv-TasNet(`nn_models/hdemucs/weights/hdemucs_high_trained.pt`,
-`nn_models/convtasnet/weights/conv_tasnet_base_libri2mix.pt` 또는 `HTI_HDEMUCS_MODEL_PATH`,
+(`app/models/rmvpe/weights/rmvpe.pt`), SOME(`app/models/some/weights/model.ckpt`와 `config.yaml`),
+HDemucs·Conv-TasNet(`app/models/hdemucs/weights/hdemucs_high_trained.pt`,
+`app/models/convtasnet/weights/conv_tasnet_base_libri2mix.pt` 또는 `HTI_HDEMUCS_MODEL_PATH`,
 `HTI_CONVTASNET_MODEL_PATH`, `.[separation]` 설치 필요)은 저장소와 이미지에 포함하지 않으며,
 마운트했을 때만 활성화된다.
 
@@ -194,8 +199,8 @@ FFmpeg 디코딩, 원자적 파일 저장, HTTP 업로드 및 결과 조회를 �
 데이터 준비, 학습, 벤치마크, 평가 리포트와 실험 이력은
 [`Team-Glitched/HTI-Training`](https://github.com/Team-Glitched/HTI-Training)에서 관리한다.
 새 체크포인트를 운영에 반영할 때는 학습 저장소에서 평가 근거를 남긴 뒤, 이 저장소의
-`weight/`와 `.gitignore` 예외, `Dockerfile`, `.env.example`의 기본 경로를 함께
-바꾼다. 모델 구조나 후처리(`nn_models/hti_vocal/`)를 바꾸면 학습 저장소가 고정한
+`app/weight/`와 `.gitignore`·`.dockerignore` 예외, `pyproject.toml` package-data의 기본 경로를 함께
+바꾼다. 모델 구조나 후처리(`app/models/hti_vocal/`)를 바꾸면 학습 저장소가 고정한
 서버 커밋도 갱신해야 한다.
 
 ## 현재 범위와 한계
@@ -223,7 +228,7 @@ Spring에서 `POST /api/v1/audio-analysis`를 호출한다. multipart에 `audio`
 
 ```bash
 python3.11 -m venv .venv-basic-pitch
-sh nn_models/basic_pitch/install-basic-pitch.sh .venv-basic-pitch/bin/python
+sh app/models/basic_pitch/install-basic-pitch.sh .venv-basic-pitch/bin/python
 HTI_BASIC_PITCH_PYTHON="$PWD/.venv-basic-pitch/bin/python" .venv/bin/uvicorn app.main:app --port 8000
 ```
 

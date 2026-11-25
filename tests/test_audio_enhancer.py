@@ -1,20 +1,17 @@
-import os
 from pathlib import Path
 import unittest
-from unittest.mock import patch
 
 import numpy as np
 
-from convert.application.transcribe import TranscribeAudio
-from convert.domain.models import AudioBuffer, TranscriptionOptions
-from convert.infrastructure.audio_enhancer import (
+from app.convert.application.transcribe import TranscribeAudio
+from app.convert.domain.models import AudioBuffer, TranscriptionOptions
+from app.convert.infrastructure.audio_enhancer import (
+    EnhancerWeights,
     _torchaudio_available,
-    default_convtasnet_checkpoint_path,
-    default_gtcrn_checkpoint_path,
-    default_hdemucs_checkpoint_path,
     enhance_audio,
 )
-from convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
+from app.convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
+from app.weight import V4_CHECKPOINT
 
 
 def _harmonic_humming(
@@ -41,7 +38,7 @@ def _harmonic_humming(
 
 class AudioEnhancerTest(unittest.TestCase):
     def test_gtcrn_preserves_shape_reduces_noise_and_skips_short_or_silent_audio(self) -> None:
-        self.assertTrue(default_gtcrn_checkpoint_path().is_file())
+        self.assertTrue(EnhancerWeights().gtcrn.is_file())
         sr = 22_050
 
         short = _harmonic_humming(duration_s=0.06, sample_rate=sr, lead_silence_s=0.0)
@@ -81,23 +78,14 @@ class AudioEnhancerTest(unittest.TestCase):
         rep_off = enhance_audio(clean, 22_050, mode="off")
         self.assertEqual("none", rep_off.applied)
 
-        with patch.dict(
-            os.environ,
-            {
-                "HTI_HDEMUCS_MODEL_PATH": "/nonexistent/hdemucs.pt",
-                "HTI_CONVTASNET_MODEL_PATH": "/nonexistent/convtasnet.pt",
-            },
-        ):
-            self.assertEqual("gtcrn", enhance_audio(clean, 22_050, mode="vocal").applied)
-            self.assertEqual("gtcrn", enhance_audio(clean, 22_050, mode="speaker").applied)
+        missing = EnhancerWeights(
+            hdemucs=Path("/nonexistent/hdemucs.pt"), convtasnet=Path("/nonexistent/convtasnet.pt")
+        )
+        self.assertEqual("gtcrn", enhance_audio(clean, 22_050, mode="vocal", weights=missing).applied)
+        self.assertEqual("gtcrn", enhance_audio(clean, 22_050, mode="speaker", weights=missing).applied)
 
     def test_white_noise_through_neural_extractor_with_enhancer_produces_zero_notes(self) -> None:
-        ckpt = (
-            Path(__file__).resolve().parents[1]
-            / "weight"
-            / "humtrans-max-v4-factorized"
-            / "vocal-v4-final.pt"
-        )
+        ckpt = V4_CHECKPOINT
         if not ckpt.is_file():
             self.skipTest("vocal-v4-final.pt missing")
         ext = NeuralPitchExtractor(
@@ -115,7 +103,7 @@ class AudioEnhancerTest(unittest.TestCase):
         self.assertIn(tr.enhancement_applied, {"none", "gtcrn"})
 
     @unittest.skipUnless(
-        _torchaudio_available() and default_hdemucs_checkpoint_path().is_file(),
+        _torchaudio_available() and EnhancerWeights().hdemucs.is_file(),
         "HDemucs optional checkpoint or torchaudio unavailable",
     )
     def test_hdemucs_vocal_mode_and_auto_chord_routing(self) -> None:
@@ -136,7 +124,7 @@ class AudioEnhancerTest(unittest.TestCase):
         self.assertTrue(np.isfinite(rep_voc.samples).all())
 
     @unittest.skipUnless(
-        _torchaudio_available() and default_convtasnet_checkpoint_path().is_file(),
+        _torchaudio_available() and EnhancerWeights().convtasnet.is_file(),
         "Conv-TasNet optional checkpoint or torchaudio unavailable",
     )
     def test_convtasnet_speaker_separation_mode(self) -> None:

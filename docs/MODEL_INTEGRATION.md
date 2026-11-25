@@ -1,6 +1,6 @@
 # 자체 신경망 모델 연결 지점
 
-현재 서버는 `weight/humtrans-max-v4-factorized/vocal-v4-final.pt`가 있고
+현재 서버는 `app/weight/humtrans-max-v4-factorized/vocal-v4-final.pt`가 있고
 PyTorch를 사용할 수 있으면 `NeuralPitchExtractor`를 기본 사용한다. 체크포인트에는
 시간 디코더 설정과 검증셋에서 고른 임계값, 선택적으로 발성 보정기(`voicingRefiner`)와
 옥타브 융합(`octaveFusion`) 설정이 들어 있다.
@@ -10,7 +10,7 @@ PyTorch를 사용할 수 있으면 `NeuralPitchExtractor`를 기본 사용한다
 
 ## 구현해야 하는 인터페이스
 
-`convert/application/ports.py`의 `PitchExtractor`를 구현한다.
+`app/convert/application/ports.py`의 `PitchExtractor`를 구현한다.
 
 ```python
 class CustomPitchExtractor:
@@ -28,7 +28,7 @@ class CustomPitchExtractor:
 - `rms`: 해당 프레임의 음량
 - `onset`: 같은 음 재발음을 포함한 note onset 여부
 
-구현은 `convert/infrastructure/neural_pitch_extractor.py`에 있으며 모델 경로는
+구현은 `app/convert/infrastructure/neural_pitch_extractor.py`에 있으며 모델 경로는
 `HTI_MODEL_PATH`로 바꿀 수 있다. 모델은 MIDI pitch, 발성 확률, onset을 공동 예측한다.
 
 ## 권장 모델 출력
@@ -43,7 +43,7 @@ class CustomPitchExtractor:
 
 ## 모델 코드와 학습
 
-체크포인트를 읽고 실행하는 데 필요한 코드는 `nn_models/hti_vocal/`에 있다.
+체크포인트를 읽고 실행하는 데 필요한 코드는 `app/models/hti_vocal/`에 있다.
 
 - `config.py` · 체크포인트의 `config`(특징·모델 하이퍼파라미터) 스키마
 - `model.py` · 보컬 v1~v4 신경망 구조
@@ -56,4 +56,4 @@ class CustomPitchExtractor:
 로드되는지 먼저 확인하고, 학습 저장소가 고정한 서버 커밋을 갱신한다.
 
 피아노처럼 다성인 악기는 보컬 프레임 라벨과 모델을 재사용하지 않는다. 현재 악기 입력은
-Basic Pitch 워커(`nn_models/basic_pitch/`)가 처리한다.
+Basic Pitch 워커(`app/models/basic_pitch/`)가 처리한다.
