@@ -1,0 +1,91 @@
+import unittest
+
+import numpy as np
+
+from app.models.hti_vocal import V4_CHECKPOINT
+from app.pipeline.types import AudioBuffer
+from app.tool.denoiser import (
+    Denoiser,
+    EnhancerWeights,
+    enhance_audio,
+)
+from app.tool.hti_vocal import NeuralPitchExtractor
+from app.tool.notes import NoteBuilder
+
+
+def _harmonic_humming(
+    freq_hz: float = 220.0,
+    duration_s: float = 1.6,
+    sample_rate: int = 22_050,
+    amp: float = 0.20,
+    lead_silence_s: float = 0.25,
+) -> np.ndarray:
+    n_lead = int(lead_silence_s * sample_rate)
+    n_tone = int(duration_s * sample_rate) - n_lead
+    t = np.arange(n_tone, dtype=np.float32) / sample_rate
+    tone = amp * (
+        0.75 * np.sin(2.0 * np.pi * freq_hz * t)
+        + 0.20 * np.sin(4.0 * np.pi * freq_hz * t)
+        + 0.05 * np.sin(6.0 * np.pi * freq_hz * t)
+    )
+    fade = min(int(0.02 * sample_rate), n_tone // 4)
+    if fade > 0:
+        tone[:fade] *= np.linspace(0.0, 1.0, fade, dtype=np.float32)
+        tone[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
+    return np.concatenate([np.zeros(n_lead, dtype=np.float32), tone.astype(np.float32)])
+
+
+class AudioEnhancerTest(unittest.TestCase):
+    def test_gtcrn_preserves_shape_reduces_noise_and_skips_short_or_silent_audio(self) -> None:
+        self.assertTrue(EnhancerWeights().gtcrn.is_file())
+        sr = 22_050
+
+        short = _harmonic_humming(duration_s=0.06, sample_rate=sr, lead_silence_s=0.0)
+        rep_short = enhance_audio(short, sr, mode="auto")
+        self.assertEqual("none", rep_short.applied)
+        self.assertEqual(len(short), len(rep_short.samples))
+
+        silent = np.zeros(sr, dtype=np.float32)
+        rep_silent = enhance_audio(silent, sr, mode="denoise")
+        self.assertEqual("none", rep_silent.applied)
+
+        clean = _harmonic_humming(duration_s=1.8, sample_rate=sr)
+        rep_clean = enhance_audio(clean, sr, mode="auto")
+        self.assertEqual("none", rep_clean.applied)
+
+        rng = np.random.default_rng(7)
+        t = np.arange(len(clean), dtype=np.float32) / sr
+        noise = 0.035 * rng.normal(0.0, 1.0, len(clean)).astype(np.float32)
+        noise += 0.03 * np.sin(2.0 * np.pi * 60.0 * t)
+        noisy = (clean + noise).astype(np.float32)
+
+        rep_noisy = enhance_audio(noisy, sr, mode="auto")
+        self.assertEqual("gtcrn", rep_noisy.applied)
+        self.assertEqual(len(noisy), len(rep_noisy.samples))
+        self.assertEqual(np.float32, rep_noisy.samples.dtype)
+        self.assertTrue(np.isfinite(rep_noisy.samples).all())
+        lead = int(0.22 * sr)
+        raw_floor = float(np.sqrt(np.mean(noisy[:lead] ** 2)))
+        enh_floor = float(np.sqrt(np.mean(rep_noisy.samples[:lead] ** 2)))
+        self.assertLess(enh_floor, raw_floor * 0.4)
+
+    def test_invalid_mode_and_off_mode(self) -> None:
+        clean = _harmonic_humming(duration_s=1.2, sample_rate=22_050)
+        with self.assertRaises(ValueError):
+            enhance_audio(clean, 22_050, mode="invalid_mode")
+
+        rep_off = enhance_audio(clean, 22_050, mode="off")
+        self.assertEqual("none", rep_off.applied)
+
+    def test_white_noise_through_denoiser_and_neural_extractor_produces_zero_notes(self) -> None:
+        ckpt = V4_CHECKPOINT
+        if not ckpt.is_file():
+            self.skipTest("vocal-v4-final.pt missing")
+        ext = NeuralPitchExtractor(ckpt, device="cpu")
+        noise = np.random.default_rng(11).normal(0.0, 1e-3, 2 * 22_050).astype(np.float32)
+        buf = AudioBuffer(samples=tuple(noise.tolist()), sample_rate=22_050, duration_seconds=2.0)
+        denoised = Denoiser().run(buf, "auto")
+        tr = ext.extract(denoised.audio)
+        segs = NoteBuilder.segment(tr.frames, tr.duration_seconds, 0.08)
+        self.assertEqual([], segs)
+        self.assertIn(denoised.applied, {"none", "gtcrn"})

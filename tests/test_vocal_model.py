@@ -4,22 +4,21 @@ import unittest
 
 import numpy as np
 
-from app.infrastructure.vocal_model.config import TrainingConfig
-from app.infrastructure.vocal_model.features import log_mel_spectrogram, mel_filterbank
-from app.infrastructure.vocal_model.model import build_vocal_model
-from app.infrastructure.vocal_model.octave_fusion import OctaveFusionConfig, apply_octave_fusion
-from app.infrastructure.vocal_model.periodicity import yin_periodicity
-from app.infrastructure.vocal_model.sequence_decoder import (
+from app.models.hti_vocal.config import TrainingConfig
+from app.models.hti_vocal.features import log_mel_spectrogram, mel_filterbank
+from app.models.hti_vocal.octave_fusion import OctaveFusionConfig, apply_octave_fusion
+from app.models.hti_vocal.periodicity import yin_periodicity
+from app.models.hti_vocal.sequence_decoder import (
     SequenceDecoderConfig,
     centered_mean,
     decode_sequence,
     decode_voicing,
 )
-from app.infrastructure.vocal_model.voicing_refiner import (
+from app.models.hti_vocal.voicing_refiner import (
     apply_voicing_refiner,
     build_refiner_features,
 )
-from app.infrastructure.vocal_model.yin_track import centered_yin_track
+from app.models.hti_vocal.yin_track import centered_yin_track
 
 
 class ModelConfigTests(unittest.TestCase):
@@ -27,33 +26,6 @@ class ModelConfigTests(unittest.TestCase):
         config = TrainingConfig(midi_min=36, midi_max=96, chunk_seconds=2.0)
         self.assertEqual(61, config.pitch_classes)
         self.assertEqual(round(2.0 * config.sample_rate / config.hop_length), config.frames_per_chunk)
-
-    def test_v4_factorized_heads_preserve_v3_initial_outputs(self) -> None:
-        try:
-            import torch
-        except ImportError:
-            self.skipTest("PyTorch is required")
-        torch.manual_seed(7)
-        v3_config = TrainingConfig(model_version="v3", n_mels=24, midi_min=36, midi_max=72)
-        v4_config = TrainingConfig(model_version="v4", n_mels=24, midi_min=36, midi_max=72)
-        v3 = build_vocal_model(v3_config).eval()
-        v4 = build_vocal_model(v4_config).eval()
-        incompatible = v4.load_state_dict(v3.state_dict(), strict=False)
-        self.assertEqual(
-            {
-                "chroma_head.weight",
-                "chroma_head.bias",
-                "octave_head.weight",
-                "octave_head.bias",
-            },
-            set(incompatible.missing_keys),
-        )
-        features = torch.rand(1, 12, 24)
-        with torch.inference_mode():
-            v3_outputs = v3(features)
-            v4_outputs = v4(features)
-        for v3_output, v4_output in zip(v3_outputs, v4_outputs):
-            torch.testing.assert_close(v3_output, v4_output)
 
 
 class FeatureTests(unittest.TestCase):

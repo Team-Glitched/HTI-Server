@@ -6,9 +6,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 logs/
-data/transcriptions/*.json
-!data/transcriptions/.gitkeep
-artifacts/checkpoints/*
-!artifacts/checkpoints/humtrans-max-v4-factorized/
-artifacts/checkpoints/humtrans-max-v4-factorized/*
-!artifacts/checkpoints/humtrans-max-v4-factorized/vocal-v4-final.pt
+# Conversion results written at runtime (FileTranscriptionStore creates the directory).
+data/
+# HTI checkpoints: only the production v4 is tracked; other local candidates stay untracked.
+app/models/hti_vocal/weights/*/
+!app/models/hti_vocal/weights/humtrans-max-v4-factorized/
+app/models/hti_vocal/weights/humtrans-max-v4-factorized/*
+!app/models/hti_vocal/weights/humtrans-max-v4-factorized/vocal-v4-final.pt

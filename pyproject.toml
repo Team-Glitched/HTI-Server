@@ -26,16 +26,12 @@ dev = [
 neural = [
   "torch>=2.2,<3.0",
 ]
-# Optional HDemucs / Conv-TasNet separation for enhance=vocal|speaker (needs mounted weights).
-separation = [
-  "torchaudio>=2.0,<3.0",
-]
 
 [tool.setuptools.packages.find]
-include = ["app*", "third_party*"]
+include = ["app*"]
 
 [tool.setuptools.package-data]
-"third_party.pesto" = ["weights/*.ckpt", "LICENSE.md", "UPSTREAM_README.md"]
-"third_party.rmvpe" = ["LICENSE", "RVC_LICENSE", "UPSTREAM_README.md"]
-"third_party.some" = ["LICENSE", "UPSTREAM_README.md"]
-"third_party.gtcrn" = ["LICENSE", "UPSTREAM_README.md", "checkpoints/*.tar"]
+"app.models.hti_vocal" = ["weights/humtrans-max-v4-factorized/vocal-v4-final.pt"]
+"app.models.pesto" = ["weights/*.ckpt", "LICENSE.md", "UPSTREAM_README.md"]
+"app.models.gtcrn" = ["LICENSE", "UPSTREAM_README.md", "weights/*.tar"]
+"app.models.basic_pitch" = ["install-basic-pitch.sh", "requirements.txt"]

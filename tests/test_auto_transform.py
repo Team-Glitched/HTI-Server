@@ -2,12 +2,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
-from fastapi.testclient import TestClient
-from app.api import create_app
-from app.domain.models import MidiNote, TranscriptionResult
-from app.infrastructure.file_transcription_store import FileTranscriptionStore
-from app.infrastructure.basic_pitch import BasicPitchUnavailable
-from tests.test_signal_routing import tone, audio
+from app.pipeline.types import MidiNote, TranscriptionResult
+from app.result_store import FileTranscriptionStore
+from app.tool.basic_pitch import BasicPitchUnavailable
+from tests.support import api_client
+from tests.test_model_selector import tone, audio
 
 
 class AutoTransformTest(unittest.TestCase):
@@ -20,16 +19,14 @@ class AutoTransformTest(unittest.TestCase):
             result = TranscriptionResult(
                 120, 480, 1500, tuple(MidiNote(p, 0, 1440, 90) for p in pitches), "test"
             )
-            vocal.from_audio.return_value = result
+            vocal.execute.return_value = result
             instrument.execute.return_value = result
             with tempfile.TemporaryDirectory() as folder:
-                client = TestClient(
-                    create_app(
-                        vocal,
-                        FileTranscriptionStore(Path(folder)),
-                        analysis_decoder=decoder,
-                        basic_pitch=instrument,
-                    )
+                client = api_client(
+                    hti=vocal,
+                    store=FileTranscriptionStore(Path(folder)),
+                    decoder=decoder,
+                    basic_pitch=instrument,
                 )
                 response = client.post(
                     "/api/v1/clips/1/hti-transform",
@@ -44,10 +41,10 @@ class AutoTransformTest(unittest.TestCase):
                 )
                 decoder.decode.assert_called_once()
                 (
-                    instrument.execute if expected == "HTI" else vocal.from_audio
+                    instrument.execute if expected == "HTI" else vocal.execute
                 ).assert_not_called()
                 (
-                    vocal.from_audio if expected == "HTI" else instrument.execute
+                    vocal.execute if expected == "HTI" else instrument.execute
                 ).assert_called_once()
                 self.assertEqual(payload, client.get(payload["jsonUrl"]).json())
 
@@ -58,13 +55,11 @@ class AutoTransformTest(unittest.TestCase):
         instrument = Mock()
         instrument.execute.side_effect = BasicPitchUnavailable("unavailable")
         with tempfile.TemporaryDirectory() as folder:
-            client = TestClient(
-                create_app(
-                    vocal,
-                    FileTranscriptionStore(Path(folder)),
-                    analysis_decoder=decoder,
-                    basic_pitch=instrument,
-                )
+            client = api_client(
+                hti=vocal,
+                store=FileTranscriptionStore(Path(folder)),
+                decoder=decoder,
+                basic_pitch=instrument,
             )
             r = client.post(
                 "/api/v1/clips/1/hti-transform",
@@ -72,7 +67,6 @@ class AutoTransformTest(unittest.TestCase):
                 data={"soundKind": "AUTO"},
             )
             self.assertEqual(503, r.status_code)
-            vocal.from_audio.assert_not_called()
             vocal.execute.assert_not_called()
             self.assertFalse(list(Path(folder).glob("*.json")))
 
@@ -82,13 +76,11 @@ class AutoTransformTest(unittest.TestCase):
         vocal = Mock()
         instrument = Mock()
         with tempfile.TemporaryDirectory() as folder:
-            client = TestClient(
-                create_app(
-                    vocal,
-                    FileTranscriptionStore(Path(folder)),
-                    analysis_decoder=decoder,
-                    basic_pitch=instrument,
-                )
+            client = api_client(
+                hti=vocal,
+                store=FileTranscriptionStore(Path(folder)),
+                decoder=decoder,
+                basic_pitch=instrument,
             )
             for kind in ["AUTO", "INVALID"]:
                 r = client.post(
@@ -97,5 +89,5 @@ class AutoTransformTest(unittest.TestCase):
                     data={"soundKind": kind},
                 )
                 self.assertEqual(422, r.status_code)
-            vocal.from_audio.assert_not_called()
+            vocal.execute.assert_not_called()
             instrument.execute.assert_not_called()
