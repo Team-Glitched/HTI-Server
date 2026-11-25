@@ -1,7 +1,7 @@
 import unittest
 import numpy as np
-from app.domain.models import AudioBuffer
-from app.application.signal_routing import route_audio
+from convert.domain.models import AudioBuffer
+from convert.application.signal_routing import route_audio
 
 RATE = 22050
 

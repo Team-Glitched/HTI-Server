@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from app.infrastructure.inference_capacity import Usage, parse_candidates, plan_capacity, size_slots
+from convert.infrastructure.inference_capacity import Usage, parse_candidates, plan_capacity, size_slots
 
 
 class FakeCard:

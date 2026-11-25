@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from app.infrastructure.file_transcription_store import FileTranscriptionStore
+from convert.infrastructure.file_transcription_store import FileTranscriptionStore
 
 
 class FileTranscriptionStoreTest(unittest.TestCase):

@@ -9,10 +9,10 @@ from unittest.mock import Mock
 from fastapi.testclient import TestClient
 
 from app.api import create_app
-from app.domain.models import AudioBuffer, MidiNote, TranscriptionOptions, TranscriptionResult
-from app.infrastructure.basic_pitch import event_notes
-from app.infrastructure.ffmpeg_audio_decoder import AudioDecodeError, FfmpegAudioDecoder
-from app.infrastructure.file_transcription_store import FileTranscriptionStore
+from convert.domain.models import AudioBuffer, MidiNote, TranscriptionOptions, TranscriptionResult
+from convert.infrastructure.basic_pitch import event_notes
+from convert.infrastructure.ffmpeg_audio_decoder import AudioDecodeError, FfmpegAudioDecoder
+from convert.infrastructure.file_transcription_store import FileTranscriptionStore
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg is required")

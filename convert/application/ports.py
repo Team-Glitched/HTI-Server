@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from app.domain.models import AudioBuffer, PitchTrack
+from convert.domain.models import AudioBuffer, PitchTrack
 
 
 class AudioDecoder(Protocol):

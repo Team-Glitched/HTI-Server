@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.signal import find_peaks, resample_poly
 from math import gcd
-from app.domain.models import AudioBuffer
+from convert.domain.models import AudioBuffer
 
 VERSION = "signal-rules-v1"
 

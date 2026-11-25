@@ -11,11 +11,11 @@ import numpy as np
 from fastapi.testclient import TestClient
 
 from app.api import create_app
-from app.application.transcribe import TranscribeAudio
-from app.domain.models import MidiNote, TranscriptionResult
-from app.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
-from app.infrastructure.file_transcription_store import FileTranscriptionStore
-from app.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
+from convert.application.transcribe import TranscribeAudio
+from convert.domain.models import MidiNote, TranscriptionResult
+from convert.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
+from convert.infrastructure.file_transcription_store import FileTranscriptionStore
+from convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
 
 
 class FakeTranscriber:
@@ -94,8 +94,7 @@ class ApiTest(unittest.TestCase):
     def test_short_60ms_wav_through_real_transcribe_pipeline_returns_200_never_500(self) -> None:
         ckpt = (
             Path(__file__).resolve().parents[1]
-            / "artifacts"
-            / "checkpoints"
+            / "weight"
             / "humtrans-max-v4-factorized"
             / "vocal-v4-final.pt"
         )
@@ -158,7 +157,7 @@ class ApiTest(unittest.TestCase):
                 {"HTI_MODEL_PATH": str(override), "HTI_PITCH_ENGINE": "neural"},
                 clear=False,
             ),
-            patch("app.infrastructure.neural_pitch_extractor.NeuralPitchExtractor") as mock_extractor,
+            patch("convert.infrastructure.neural_pitch_extractor.NeuralPitchExtractor") as mock_extractor,
         ):
             main_mod._build_pitch_extractor()
             mock_extractor.assert_called_once()
@@ -169,13 +168,12 @@ class ApiTest(unittest.TestCase):
         clean_env["HTI_PITCH_ENGINE"] = "neural"
         with (
             patch.dict(os.environ, clean_env, clear=True),
-            patch("app.infrastructure.neural_pitch_extractor.NeuralPitchExtractor") as mock_extractor,
+            patch("convert.infrastructure.neural_pitch_extractor.NeuralPitchExtractor") as mock_extractor,
         ):
             main_mod._build_pitch_extractor()
             expected_default = (
                 main_mod.PROJECT_ROOT
-                / "artifacts"
-                / "checkpoints"
+                / "weight"
                 / "humtrans-max-v4-factorized"
                 / "vocal-v4-final.pt"
             )

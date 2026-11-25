@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from app.infrastructure.acoustic_pitch_refiner import (
+from convert.infrastructure.acoustic_pitch_refiner import (
     default_pesto_checkpoint_path,
     default_rmvpe_checkpoint_path,
     default_some_checkpoint_path,
@@ -25,21 +25,21 @@ from app.infrastructure.acoustic_pitch_refiner import (
 
 import numpy as np
 
-from app.domain.models import AudioBuffer, PitchFrame, PitchTrack
-from app.infrastructure.audio_enhancer import (
+from convert.domain.models import AudioBuffer, PitchFrame, PitchTrack
+from convert.infrastructure.audio_enhancer import (
     ENHANCEMENT_MODES,
     enhance_audio,
     warmup_gtcrn,
 )
-from app.infrastructure.vocal_model.config import TrainingConfig
-from app.infrastructure.vocal_model.features import log_mel_spectrogram
-from app.infrastructure.vocal_model.model import build_vocal_model
-from app.infrastructure.vocal_model.octave_fusion import OctaveFusionConfig, apply_octave_fusion
-from app.infrastructure.vocal_model.periodicity import centered_rms, yin_periodicity_track
-from app.infrastructure.vocal_model.sequence_decoder import SequenceDecoderConfig, decode_sequence
-from app.infrastructure.vocal_model.voicing_refiner import apply_voicing_refiner
-from app.infrastructure.vocal_model.yin_track import centered_yin_track
-from app.infrastructure.torch_device import torch_device
+from nn_models.hti_vocal.config import TrainingConfig
+from nn_models.hti_vocal.features import log_mel_spectrogram
+from nn_models.hti_vocal.model import build_vocal_model
+from nn_models.hti_vocal.octave_fusion import OctaveFusionConfig, apply_octave_fusion
+from nn_models.hti_vocal.periodicity import centered_rms, yin_periodicity_track
+from nn_models.hti_vocal.sequence_decoder import SequenceDecoderConfig, decode_sequence
+from nn_models.hti_vocal.voicing_refiner import apply_voicing_refiner
+from nn_models.hti_vocal.yin_track import centered_yin_track
+from convert.infrastructure.torch_device import torch_device
 
 LOGGER = logging.getLogger(__name__)
 # PESTO HCQT uses 2,048-sample reflect padding at 22,050 Hz (~93 ms).
@@ -221,7 +221,7 @@ class NeuralPitchExtractor:
             except Exception:
                 LOGGER.warning("Audio enhancement failed; using original audio", exc_info=True)
         if self.normalize_quiet_input:
-            from app.infrastructure.humming_input import normalize_quiet_humming
+            from convert.infrastructure.humming_input import normalize_quiet_humming
             samples = normalize_quiet_humming(samples, audio.sample_rate)
         features = log_mel_spectrogram(samples, self.config)
         tensor = self._torch.from_numpy(features).unsqueeze(0).to(self.device)
@@ -461,7 +461,7 @@ class NeuralPitchExtractor:
 
             frames = self._frames(pitch, voiced, voicing_probability, rms, onset)
             if can_run_hybrid and (boundary_enabled or note_level_enabled or reart_cal_enabled):
-                from app.application.transcribe import TranscribeAudio
+                from convert.application.transcribe import TranscribeAudio
 
                 prov_segs = TranscribeAudio._segment(
                     frames, audio.duration_seconds, min_note_seconds, preserve_short_repeats=True
@@ -596,7 +596,7 @@ class NeuralPitchExtractor:
                        duration_seconds: float) -> None:
         # The slide test is defined on notes, so segment once provisionally with the same
         # segmenter the service uses, then fold slides back into the frame track.
-        from app.application.transcribe import TranscribeAudio
+        from convert.application.transcribe import TranscribeAudio
 
         segments = TranscribeAudio._segment(
             self._frames(pitch, voiced, voicing_probability, rms, onset), duration_seconds, 0.08

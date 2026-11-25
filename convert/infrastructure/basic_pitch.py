@@ -16,7 +16,8 @@ import time
 import numpy as np
 from scipy.io import wavfile
 
-from app.domain.models import AudioBuffer, MidiNote, TranscriptionOptions, TranscriptionResult
+from convert.domain.models import AudioBuffer, MidiNote, TranscriptionOptions, TranscriptionResult
+import nn_models.basic_pitch
 
 
 LOGGER = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ def _warmup_signal(sample_rate: int = 22_050) -> np.ndarray:
 
 
 class _Worker:
-    """One ``basic_pitch_worker.py`` process speaking newline-delimited JSON."""
+    """One ``nn_models/basic_pitch/worker.py`` process speaking newline-delimited JSON."""
 
     def __init__(self, command: Sequence[str], env: dict[str, str], start_timeout: float) -> None:
         self._process = subprocess.Popen(
@@ -162,7 +163,7 @@ class BasicPitchTranscriber:
         worker_script: Path | None = None,
     ) -> None:
         self._python = python
-        script = worker_script or Path(__file__).with_name("basic_pitch_worker.py")
+        script = worker_script or Path(nn_models.basic_pitch.__file__).with_name("worker.py")
         self._command = [python or "", "-I", str(script)]
         self._env = dict(os.environ, HTI_BASIC_PITCH_DEVICE="cuda" if device == "cuda" else "cpu")
         if library_dirs:

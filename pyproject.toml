@@ -32,10 +32,11 @@ separation = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["app*", "third_party*"]
+include = ["app*", "convert*", "nn_models*"]
 
 [tool.setuptools.package-data]
-"third_party.pesto" = ["weights/*.ckpt", "LICENSE.md", "UPSTREAM_README.md"]
-"third_party.rmvpe" = ["LICENSE", "RVC_LICENSE", "UPSTREAM_README.md"]
-"third_party.some" = ["LICENSE", "UPSTREAM_README.md"]
-"third_party.gtcrn" = ["LICENSE", "UPSTREAM_README.md", "checkpoints/*.tar"]
+"nn_models.pesto" = ["weights/*.ckpt", "LICENSE.md", "UPSTREAM_README.md"]
+"nn_models.rmvpe" = ["LICENSE", "RVC_LICENSE", "UPSTREAM_README.md"]
+"nn_models.some" = ["LICENSE", "UPSTREAM_README.md"]
+"nn_models.gtcrn" = ["LICENSE", "UPSTREAM_README.md", "weights/*.tar"]
+"nn_models.basic_pitch" = ["install-basic-pitch.sh", "requirements.txt"]

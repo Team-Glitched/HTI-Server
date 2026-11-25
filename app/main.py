@@ -7,12 +7,12 @@ import os
 from pathlib import Path
 
 from app.api import create_app
-from app.application.transcribe import TranscribeAudio
-from app.infrastructure.basic_pitch import BasicPitchTranscriber, bundled_cuda_library_dirs
-from app.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
-from app.infrastructure.file_transcription_store import FileTranscriptionStore
-from app.infrastructure.inference_capacity import plan_capacity
-from app.infrastructure.yin_pitch_extractor import YinPitchExtractor
+from convert.application.transcribe import TranscribeAudio
+from convert.infrastructure.basic_pitch import BasicPitchTranscriber, bundled_cuda_library_dirs
+from convert.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
+from convert.infrastructure.file_transcription_store import FileTranscriptionStore
+from convert.infrastructure.inference_capacity import plan_capacity
+from convert.infrastructure.yin_pitch_extractor import YinPitchExtractor
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LOGGER = logging.getLogger(__name__)
@@ -27,15 +27,14 @@ def _build_pitch_extractor():
             "HTI_MODEL_PATH",
             str(
                 PROJECT_ROOT
-                / "artifacts"
-                / "checkpoints"
+                / "weight"
                 / "humtrans-max-v4-factorized"
                 / "vocal-v4-final.pt"
             ),
         )
     )
     try:
-        from app.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
+        from convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
 
         return NeuralPitchExtractor(
             checkpoint,

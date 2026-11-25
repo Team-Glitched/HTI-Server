@@ -18,7 +18,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import yaml
 
-from third_party.rmvpe.rvc import _mel_filterbank
+from nn_models.rmvpe.rvc import _mel_filterbank
 
 
 class _GLU(nn.Module):

@@ -4,9 +4,9 @@ import math
 
 import numpy as np
 
-from app.infrastructure.vocal_model.config import TrainingConfig
-from app.infrastructure.vocal_model.periodicity import batched_cmnd, centered_frame_matrix
-from app.infrastructure.yin_pitch_extractor import YinPitchExtractor
+from nn_models.hti_vocal.config import TrainingConfig
+from nn_models.hti_vocal.periodicity import batched_cmnd, centered_frame_matrix
+from convert.infrastructure.yin_pitch_extractor import YinPitchExtractor
 
 
 def centered_yin_track(

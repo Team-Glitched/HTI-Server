@@ -12,7 +12,7 @@ import threading
 import numpy as np
 from scipy.signal import resample_poly
 
-from app.infrastructure.torch_device import torch_device
+from convert.infrastructure.torch_device import torch_device
 
 LOGGER = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -38,9 +38,9 @@ def default_gtcrn_checkpoint_path() -> Path:
         return Path(override)
     return (
         PROJECT_ROOT
-        / "third_party"
+        / "nn_models"
         / "gtcrn"
-        / "checkpoints"
+        / "weights"
         / "model_trained_on_dns3.tar"
     )
 
@@ -51,9 +51,9 @@ def default_hdemucs_checkpoint_path() -> Path:
         return Path(override)
     return (
         PROJECT_ROOT
-        / "artifacts"
-        / "checkpoints"
+        / "nn_models"
         / "hdemucs"
+        / "weights"
         / "hdemucs_high_trained.pt"
     )
 
@@ -64,9 +64,9 @@ def default_convtasnet_checkpoint_path() -> Path:
         return Path(override)
     return (
         PROJECT_ROOT
-        / "artifacts"
-        / "checkpoints"
+        / "nn_models"
         / "convtasnet"
+        / "weights"
         / "conv_tasnet_base_libri2mix.pt"
     )
 
@@ -121,7 +121,7 @@ def _get_gtcrn_model(checkpoint_path: Path):
         if cached is not None:
             return cached
         import torch
-        from third_party.gtcrn.model import GTCRN
+        from nn_models.gtcrn.model import GTCRN
 
         model = GTCRN().eval()
         ckpt = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
@@ -466,7 +466,7 @@ def enhance_audio(
         return EnhancementReport(samples=arr, applied="none", mode=normalized_mode)
 
     n_fr = max(1, 1 + len(arr) // 256)
-    from app.infrastructure.vocal_model.periodicity import yin_periodicity_track
+    from nn_models.hti_vocal.periodicity import yin_periodicity_track
 
     yp = yin_periodicity_track(arr, sample_rate, n_fr, 256)
     padded = np.pad(arr, (1_024, 1_024))

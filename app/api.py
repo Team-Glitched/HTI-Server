@@ -10,12 +10,12 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from app.application.transcribe import TranscribeAudio
-from app.application.signal_routing import route_audio, RoutingDecision
-from app.domain.models import TranscriptionOptions
-from app.infrastructure.basic_pitch import BasicPitchTranscriber, BasicPitchUnavailable
-from app.infrastructure.ffmpeg_audio_decoder import AudioDecodeError, FfmpegAudioDecoder
-from app.infrastructure.file_transcription_store import FileTranscriptionStore
+from convert.application.transcribe import TranscribeAudio
+from convert.application.signal_routing import route_audio, RoutingDecision
+from convert.domain.models import TranscriptionOptions
+from convert.infrastructure.basic_pitch import BasicPitchTranscriber, BasicPitchUnavailable
+from convert.infrastructure.ffmpeg_audio_decoder import AudioDecodeError, FfmpegAudioDecoder
+from convert.infrastructure.file_transcription_store import FileTranscriptionStore
 
 LOGGER = logging.getLogger(__name__)
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -32,7 +32,7 @@ def create_app(
     concurrency: int = 1,
     runtime: dict | None = None,
 ) -> FastAPI:
-    """``concurrency`` comes from the startup capacity plan (app.infrastructure.inference_capacity)
+    """``concurrency`` comes from the startup capacity plan (convert.infrastructure.inference_capacity)
     and equals the Basic Pitch pool size; ``runtime`` is that plan, reported by /health."""
     app = FastAPI(
         title="HTI MIDI Service",

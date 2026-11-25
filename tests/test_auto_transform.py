@@ -4,9 +4,9 @@ from pathlib import Path
 from unittest.mock import Mock
 from fastapi.testclient import TestClient
 from app.api import create_app
-from app.domain.models import MidiNote, TranscriptionResult
-from app.infrastructure.file_transcription_store import FileTranscriptionStore
-from app.infrastructure.basic_pitch import BasicPitchUnavailable
+from convert.domain.models import MidiNote, TranscriptionResult
+from convert.infrastructure.file_transcription_store import FileTranscriptionStore
+from convert.infrastructure.basic_pitch import BasicPitchUnavailable
 from tests.test_signal_routing import tone, audio
 
 

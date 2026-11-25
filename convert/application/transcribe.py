@@ -4,8 +4,8 @@ from dataclasses import dataclass
 import os
 from statistics import median
 
-from app.application.ports import AudioDecoder, PitchExtractor
-from app.domain.models import AudioBuffer, MidiNote, PitchFrame, TranscriptionOptions, TranscriptionResult
+from convert.application.ports import AudioDecoder, PitchExtractor
+from convert.domain.models import AudioBuffer, MidiNote, PitchFrame, TranscriptionOptions, TranscriptionResult
 
 
 @dataclass

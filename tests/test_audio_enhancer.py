@@ -5,16 +5,16 @@ from unittest.mock import patch
 
 import numpy as np
 
-from app.application.transcribe import TranscribeAudio
-from app.domain.models import AudioBuffer, TranscriptionOptions
-from app.infrastructure.audio_enhancer import (
+from convert.application.transcribe import TranscribeAudio
+from convert.domain.models import AudioBuffer, TranscriptionOptions
+from convert.infrastructure.audio_enhancer import (
     _torchaudio_available,
     default_convtasnet_checkpoint_path,
     default_gtcrn_checkpoint_path,
     default_hdemucs_checkpoint_path,
     enhance_audio,
 )
-from app.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
+from convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
 
 
 def _harmonic_humming(
@@ -94,8 +94,7 @@ class AudioEnhancerTest(unittest.TestCase):
     def test_white_noise_through_neural_extractor_with_enhancer_produces_zero_notes(self) -> None:
         ckpt = (
             Path(__file__).resolve().parents[1]
-            / "artifacts"
-            / "checkpoints"
+            / "weight"
             / "humtrans-max-v4-factorized"
             / "vocal-v4-final.pt"
         )

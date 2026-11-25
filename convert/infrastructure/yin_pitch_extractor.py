@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from app.domain.models import AudioBuffer, PitchFrame, PitchTrack
+from convert.domain.models import AudioBuffer, PitchFrame, PitchTrack
 
 
 class YinPitchExtractor:

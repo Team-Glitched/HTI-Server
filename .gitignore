@@ -8,7 +8,13 @@ __pycache__/
 logs/
 data/transcriptions/*.json
 !data/transcriptions/.gitkeep
-artifacts/checkpoints/*
-!artifacts/checkpoints/humtrans-max-v4-factorized/
-artifacts/checkpoints/humtrans-max-v4-factorized/*
-!artifacts/checkpoints/humtrans-max-v4-factorized/vocal-v4-final.pt
+# HTI weights: only the production checkpoint is tracked; other local candidates stay untracked.
+weight/*
+!weight/humtrans-max-v4-factorized/
+weight/humtrans-max-v4-factorized/*
+!weight/humtrans-max-v4-factorized/vocal-v4-final.pt
+# Optional model weights, mounted at runtime and never shipped.
+nn_models/rmvpe/weights/
+nn_models/some/weights/
+nn_models/hdemucs/
+nn_models/convtasnet/

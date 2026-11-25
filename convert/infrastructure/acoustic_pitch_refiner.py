@@ -9,13 +9,13 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from app.infrastructure.vocal_model.yin_track import centered_yin_track
+from nn_models.hti_vocal.yin_track import centered_yin_track
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_DEFAULT_PESTO_CHECKPOINT = _REPO_ROOT / "third_party" / "pesto" / "weights" / "mir-1k_g7.ckpt"
-_DEFAULT_RMVPE_CHECKPOINT = _REPO_ROOT / "artifacts" / "checkpoints" / "rmvpe" / "rmvpe.pt"
-_DEFAULT_SOME_CHECKPOINT = _REPO_ROOT / "artifacts" / "checkpoints" / "some" / "model.ckpt"
+_DEFAULT_PESTO_CHECKPOINT = _REPO_ROOT / "nn_models" / "pesto" / "weights" / "mir-1k_g7.ckpt"
+_DEFAULT_RMVPE_CHECKPOINT = _REPO_ROOT / "nn_models" / "rmvpe" / "weights" / "rmvpe.pt"
+_DEFAULT_SOME_CHECKPOINT = _REPO_ROOT / "nn_models" / "some" / "weights" / "model.ckpt"
 
 
 def default_pesto_checkpoint_path() -> Path:
@@ -3244,7 +3244,7 @@ def _load_cached_pesto_model(
     device: str,
 ) -> Any:
     import torch
-    from third_party.pesto.loader import load_model as load_pesto_model
+    from nn_models.pesto.loader import load_model as load_pesto_model
 
     model = load_pesto_model(
         checkpoint_path,
@@ -3345,7 +3345,7 @@ def extract_normalized_acoustic_tracks(
 
 @lru_cache(maxsize=2)
 def _load_cached_rmvpe_model(checkpoint_path: str, device: str) -> Any:
-    from third_party.rmvpe.rvc import RMVPE
+    from nn_models.rmvpe.rvc import RMVPE
 
     return RMVPE(checkpoint_path, is_half=False, device=device)
 
@@ -3414,7 +3414,7 @@ def extract_rmvpe_track(
 
 @lru_cache(maxsize=2)
 def _load_cached_some_model(checkpoint_path: str, device: str) -> Any:
-    from third_party.some import SOMEMidiExtractor
+    from nn_models.some import SOMEMidiExtractor
 
     return SOMEMidiExtractor(checkpoint_path, device=device)
 

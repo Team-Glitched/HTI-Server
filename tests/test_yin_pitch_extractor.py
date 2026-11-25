@@ -3,8 +3,8 @@ import unittest
 
 import numpy as np
 
-from app.domain.models import AudioBuffer
-from app.infrastructure.yin_pitch_extractor import YinPitchExtractor
+from convert.domain.models import AudioBuffer
+from convert.infrastructure.yin_pitch_extractor import YinPitchExtractor
 
 
 class YinPitchExtractorTest(unittest.TestCase):

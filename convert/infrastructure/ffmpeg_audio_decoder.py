@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from scipy.io import wavfile
 
-from app.domain.models import AudioBuffer
+from convert.domain.models import AudioBuffer
 
 
 DURATION_TOLERANCE_SECONDS = 0.05

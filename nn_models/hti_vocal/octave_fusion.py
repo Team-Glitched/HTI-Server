@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from app.infrastructure.vocal_model.sequence_decoder import centered_mean
+from nn_models.hti_vocal.sequence_decoder import centered_mean
 
 
 @dataclass(frozen=True)

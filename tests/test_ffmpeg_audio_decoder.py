@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 from scipy.io import wavfile
 
-from app.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
+from convert.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
 
 
 class FfmpegAudioDecoderTest(unittest.TestCase):

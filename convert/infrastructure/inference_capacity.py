@@ -18,7 +18,7 @@ import resource
 
 import numpy as np
 
-from app.domain.models import AudioBuffer, TranscriptionOptions
+from convert.domain.models import AudioBuffer, TranscriptionOptions
 
 LOGGER = logging.getLogger(__name__)
 MIB = 1024 * 1024
