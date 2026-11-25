@@ -54,26 +54,31 @@ def build_refiner_features(
     ).astype(np.float32)
 
 
-def apply_voicing_refiner(
-    payload: dict[str, Any],
-    pitch_logits: np.ndarray,
-    voicing_probability: np.ndarray,
-    periodicity: np.ndarray,
-    rms: np.ndarray,
-) -> np.ndarray:
-    """Run the checkpoint's `voicingRefiner` MLP payload on frame features."""
-    features = build_refiner_features(
-        pitch_logits, voicing_probability, periodicity, rms
-    )
-    mean = np.asarray(payload["featureMean"], dtype=np.float32)
-    scale = np.asarray(payload["featureScale"], dtype=np.float32)
-    normalized = (features - mean) / np.maximum(scale, 1e-6)
-    first_weight = np.asarray(payload["firstWeight"], dtype=np.float32)
-    first_bias = np.asarray(payload["firstBias"], dtype=np.float32)
-    output_weight = np.asarray(payload["outputWeight"], dtype=np.float32)
-    output_bias = float(payload["outputBias"])
-    hidden = np.maximum(0.0, normalized @ first_weight.T + first_bias)
-    logits = hidden @ output_weight.reshape(-1) + output_bias
-    return (1.0 / (1.0 + np.exp(-np.clip(logits, -30.0, 30.0)))).astype(
-        np.float32
-    )
+def build_voicing_refiner(payload: dict[str, Any], device: str):
+    """The checkpoint's `voicingRefiner` MLP payload as a torch module resident on ``device``.
+
+    It maps `build_refiner_features` rows to refined voicing probabilities.
+    """
+    import torch
+    from torch import nn
+
+    def tensor(key: str) -> torch.Tensor:
+        return torch.as_tensor(payload[key], dtype=torch.float32)
+
+    class VoicingRefiner(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.register_buffer("mean", tensor("featureMean"))
+            self.register_buffer("scale", tensor("featureScale").clamp_min(1e-6))
+            self.register_buffer("first_weight", tensor("firstWeight"))
+            self.register_buffer("first_bias", tensor("firstBias"))
+            self.register_buffer("output_weight", tensor("outputWeight").reshape(-1))
+            self.register_buffer("output_bias", torch.tensor(float(payload["outputBias"])))
+
+        def forward(self, features: torch.Tensor) -> torch.Tensor:
+            normalized = (features - self.mean) / self.scale
+            hidden = torch.relu(normalized @ self.first_weight.T + self.first_bias)
+            logits = hidden @ self.output_weight + self.output_bias
+            return torch.sigmoid(logits.clamp(-30.0, 30.0))
+
+    return VoicingRefiner().to(device).eval()

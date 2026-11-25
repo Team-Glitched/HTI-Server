@@ -13,7 +13,7 @@ from app.models.hti_vocal.model import build_vocal_model
 from app.models.hti_vocal.octave_fusion import OctaveFusionConfig, apply_octave_fusion
 from app.models.hti_vocal.periodicity import centered_rms, yin_periodicity_track
 from app.models.hti_vocal.sequence_decoder import SequenceDecoderConfig, decode_sequence
-from app.models.hti_vocal.voicing_refiner import apply_voicing_refiner
+from app.models.hti_vocal.voicing_refiner import build_refiner_features, build_voicing_refiner
 from app.models.hti_vocal.yin_track import centered_yin_track
 from app.pipeline.types import (
     AudioBuffer,
@@ -82,7 +82,10 @@ class NeuralPitchExtractor:
         checkpoint = torch.load(
             self.checkpoint_path, map_location=self.device, weights_only=True
         )
-        self.voicing_refiner = checkpoint.get("voicingRefiner")
+        refiner_payload = checkpoint.get("voicingRefiner")
+        self.voicing_refiner = (
+            build_voicing_refiner(refiner_payload, self.device) if refiner_payload else None
+        )
         self.octave_fusion = (
             OctaveFusionConfig.from_payload(checkpoint["octaveFusion"])
             if checkpoint.get("octaveFusion")
@@ -180,24 +183,24 @@ class NeuralPitchExtractor:
             self.config.n_fft,
         )
         periodicity = None
-        if self.decoder_config.periodicity_threshold > 0 or self.voicing_refiner:
+        if self.decoder_config.periodicity_threshold > 0 or self.voicing_refiner is not None:
             periodicity = yin_periodicity_track(
                 samples,
                 self.config.sample_rate,
                 len(features),
                 self.config.hop_length,
             )
-        if self.voicing_refiner:
+        if self.voicing_refiner is not None:
             base_probability = 1.0 / (
                 1.0 + np.exp(-np.clip(voicing_logits_np, -30.0, 30.0))
             )
-            refined_probability = apply_voicing_refiner(
-                self.voicing_refiner,
-                pitch_logits_np,
-                base_probability,
-                periodicity,
-                rms,
+            refiner_features = build_refiner_features(
+                pitch_logits_np, base_probability, periodicity, rms
             )
+            with self._torch.inference_mode():
+                refined_probability = self.voicing_refiner(
+                    self._torch.from_numpy(refiner_features).to(self.device)
+                ).cpu().numpy()
             refined_probability = np.clip(refined_probability, 1e-6, 1.0 - 1e-6)
             voicing_logits_np = np.log(
                 refined_probability / (1.0 - refined_probability)

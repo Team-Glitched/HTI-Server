@@ -6,7 +6,6 @@ import logging
 import math
 import os
 from pathlib import Path
-import queue
 import selectors
 import subprocess
 import tempfile
@@ -143,12 +142,12 @@ class _Worker:
 
 
 class BasicPitchTranscriber:
-    """A pool of persistent Basic Pitch workers.
+    """One persistent Basic Pitch worker.
 
-    Each worker loads the ONNX model once (on the GPU when ``device`` is ``cuda``) and is warmed up
+    The worker loads the ONNX model once (on the GPU when ``device`` is ``cuda``) and is warmed up
     with a short chord, which also fills the numba cache, so no request pays a model load or JIT
-    compile. The API's concurrency limit equals the pool size, so a request always finds a worker.
-    A worker that times out or dies is replaced before it serves again.
+    compile. Requests take turns on it. A worker that times out or dies is replaced before the next
+    request.
     """
 
     request_timeout = 90.0
@@ -170,11 +169,9 @@ class BasicPitchTranscriber:
             self._env["LD_LIBRARY_PATH"] = os.pathsep.join(
                 [*library_dirs, *filter(None, [os.environ.get("LD_LIBRARY_PATH")])]
             )
-        # None marks a slot whose worker died and could not be replaced yet.
-        self._idle: queue.SimpleQueue[_Worker | None] = queue.SimpleQueue()
-        self._live: set[_Worker] = set()
+        self._worker: _Worker | None = None
         self._lock = threading.Lock()
-        self.slots = 0
+        self._started = False
         self.engine: str | None = None
         self.providers: list[str] = []
 
@@ -183,17 +180,16 @@ class BasicPitchTranscriber:
         return bool(self._python) and Path(self._python).is_file()
 
     @property
-    def worker_pids(self) -> list[int]:
-        with self._lock:
-            return [worker.pid for worker in self._live]
+    def worker_pid(self) -> int | None:
+        return self._worker.pid if self._worker else None
 
-    def start(self, count: int) -> None:
-        """Add ``count`` warmed-up workers. Without the Basic Pitch environment this does nothing."""
+    def start(self) -> None:
+        """Start the warmed-up worker. Without the Basic Pitch environment this does nothing."""
         if not self.available:
             return
-        for _ in range(count):
-            self._idle.put(self._spawn())
-            self.slots += 1
+        with self._lock:
+            self._worker = self._spawn()
+            self._started = True
 
     def _spawn(self) -> _Worker:
         worker = _Worker(self._command, self._env, self.start_timeout)
@@ -205,45 +201,36 @@ class BasicPitchTranscriber:
         except BaseException:
             worker.close()
             raise
-        with self._lock:
-            self._live.add(worker)
         self.engine, self.providers = worker.engine, worker.providers
         return worker
 
-    def _retire(self, worker: _Worker) -> None:
-        with self._lock:
-            self._live.discard(worker)
-        worker.close()
-
     def execute(self, audio: AudioBuffer, options: TranscriptionOptions) -> TranscriptionResult:
-        if self.slots == 0:
+        if not self._started:
             raise BasicPitchUnavailable("Basic Pitch 분석 환경이 설정되지 않았습니다.")
         duration_ms = round(audio.duration_seconds * 1000)
-        worker = self._idle.get()
-        try:
-            if worker is None:
-                worker = self._spawn()
-            with tempfile.TemporaryDirectory(prefix="hti-basic-pitch-") as directory:
-                source = Path(directory) / "audio.wav"
-                _write_wav(source, audio.samples, audio.sample_rate)
-                events = worker.run(source, options.min_note_ms, self.request_timeout)
-            engine = worker.engine
-        except BasicPitchUnavailable:
-            LOGGER.warning("Basic Pitch rejected the audio", exc_info=True)
-            raise BasicPitchUnavailable("악기 녹음에서 음을 추출하지 못했습니다.") from None
-        except (OSError, ValueError, RuntimeError, TimeoutError, EOFError) as exc:
-            LOGGER.warning("Basic Pitch worker failed; replacing it", exc_info=True)
-            if worker is not None:
-                self._retire(worker)
-            worker = None
-            raise BasicPitchUnavailable("악기 녹음에서 음을 추출하지 못했습니다.") from exc
-        finally:
-            self._idle.put(worker)
+        with self._lock:
+            try:
+                if self._worker is None:
+                    self._worker = self._spawn()
+                with tempfile.TemporaryDirectory(prefix="hti-basic-pitch-") as directory:
+                    source = Path(directory) / "audio.wav"
+                    _write_wav(source, audio.samples, audio.sample_rate)
+                    events = self._worker.run(source, options.min_note_ms, self.request_timeout)
+                engine = self._worker.engine
+            except BasicPitchUnavailable:
+                LOGGER.warning("Basic Pitch rejected the audio", exc_info=True)
+                raise BasicPitchUnavailable("악기 녹음에서 음을 추출하지 못했습니다.") from None
+            except (OSError, ValueError, RuntimeError, TimeoutError, EOFError) as exc:
+                LOGGER.warning("Basic Pitch worker failed; replacing it", exc_info=True)
+                if self._worker is not None:
+                    self._worker.close()
+                self._worker = None
+                raise BasicPitchUnavailable("악기 녹음에서 음을 추출하지 못했습니다.") from exc
         return TranscriptionResult(options.bpm, options.ppq, duration_ms,
                                    event_notes(events, duration_ms, options), engine)
 
     def close(self) -> None:
         with self._lock:
-            workers, self._live = list(self._live), set()
-        for worker in workers:
+            worker, self._worker = self._worker, None
+        if worker is not None:
             worker.close()

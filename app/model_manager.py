@@ -6,7 +6,6 @@ from dataclasses import dataclass
 import hashlib
 import logging
 
-from app.capacity import plan_capacity
 from app.load_env import Settings
 from app.pipeline.pipeline import ConversionPipeline
 from app.pipeline.types import PitchExtractor
@@ -55,21 +54,19 @@ def build_denoiser(settings: Settings) -> Denoiser:
 
 @dataclass
 class ModelManager:
-    """What the routes use. ``concurrency`` equals the Basic Pitch pool size; ``runtime`` is the
-    startup capacity plan reported by /health."""
+    """What the routes use. ``runtime`` is reported by /health."""
 
     pipeline: ConversionPipeline
     store: FileTranscriptionStore
     engine_name: str = "unknown"
     vocal_version: str | None = None
-    concurrency: int = 1
     runtime: dict | None = None
 
     @classmethod
     def load(cls, settings: Settings) -> ModelManager:
-        """Load every tool before the first request: the vocal model and PESTO (warmed by the
-        extractor), GTCRN (warmed by the denoiser) and the warmed Basic Pitch workers the capacity
-        plan starts."""
+        """Load every model onto the device before the first request and keep it there: the vocal
+        model and PESTO (warmed by the extractor), GTCRN (warmed by the denoiser) and one warmed
+        Basic Pitch worker. The server converts one request at a time."""
         extractor = build_pitch_extractor(settings)
         denoiser = build_denoiser(settings)
         denoiser.warmup()
@@ -79,35 +76,20 @@ class ModelManager:
             device=device,
             library_dirs=bundled_cuda_library_dirs() if device == "cuda" else (),
         )
-        decoder = FfmpegAudioDecoder()
-        pipeline = ConversionPipeline(
-            decoder=decoder,
-            denoiser=denoiser,
-            hti=HtiVocal(extractor, NoteBuilder(preserve_short_repeats=settings.preserve_short_repeats)),
-            basic_pitch=basic_pitch,
-        )
-        try:
-            plan = plan_capacity(
-                pipeline,
-                basic_pitch,
-                device,
-                decoder.sample_rate,
-                candidates=settings.concurrency_candidates,
-                vram_budget_fraction=settings.vram_budget_fraction,
-                memory_budget_fraction=settings.memory_budget_fraction,
-            )
-        except BaseException:
-            basic_pitch.close()
-            raise
+        basic_pitch.start()
         checkpoint = getattr(extractor, "checkpoint_path", None)
         digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()[:12] if checkpoint else None
         return cls(
-            pipeline=pipeline,
+            pipeline=ConversionPipeline(
+                decoder=FfmpegAudioDecoder(),
+                denoiser=denoiser,
+                hti=HtiVocal(extractor, NoteBuilder(preserve_short_repeats=settings.preserve_short_repeats)),
+                basic_pitch=basic_pitch,
+            ),
             store=FileTranscriptionStore(settings.transcriptions_dir),
             engine_name=extractor.name,
             vocal_version=f"{extractor.name}-{digest}" if digest else extractor.name,
-            concurrency=plan.concurrency,
-            runtime={**plan.as_dict(), "basicPitchProviders": basic_pitch.providers},
+            runtime={"device": device, "basicPitchProviders": basic_pitch.providers},
         )
 
     def close(self) -> None:
