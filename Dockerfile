@@ -31,11 +31,15 @@ FROM audio-runtime AS service
 # CUDA 12.6 PyTorch: the last CUDA line whose wheels still carry Pascal (sm_60, runs on the GT 1030's
 # sm_61); 12.8+ and 13 drop it. Its nvidia-* libraries also serve the Basic Pitch worker's ONNX
 # Runtime (bundled_cuda_library_dirs). Without a GPU it runs on CPU.
+# triton (~0.9 GB) only serves torch.compile, which the server never uses; the import check fails
+# the build if torch ever starts needing it at import. NCCL, cuSPARSELt and NVSHMEM stay although
+# the server uses none of them: libtorch_cuda.so links them, so import torch fails without them.
 COPY pyproject.toml /tmp/deps/
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cu126 'torch==2.14.1' \
     && mkdir /tmp/deps/app && touch /tmp/deps/app/__init__.py /tmp/deps/README.md \
     && pip install --no-cache-dir '/tmp/deps[neural]' \
-    && pip uninstall -y hti-midi-service \
+    && pip uninstall -y hti-midi-service triton \
+    && python -c "import torch" \
     && rm -rf /tmp/deps
 
 RUN mkdir -p /service/data/transcriptions && chown 10001:10001 /service/data/transcriptions
