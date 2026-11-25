@@ -23,7 +23,7 @@
 
 ## 유지할 계약
 
-기본 엔진 `hti-vocal-neural-v4`와 `app/weight/humtrans-max-v4-factorized/vocal-v4-final.pt`를 유지한다. 체크포인트 SHA-256은 `5b2c27a2bd93833984cdd30a81de992f194a2a1fac6a9d6e471caf17845ee888`이다. 재학습, 파인튜닝, 가중치 변경, 체크포인트 교체 없이 입력 검사와 추론 전후 처리 범위에서 개선한다. 기존 API 경로, multipart 필드, 응답 형태를 유지한다.
+기본 엔진 `hti-vocal-neural-v4`와 `app/models/hti_vocal/weights/humtrans-max-v4-factorized/vocal-v4-final.pt`를 유지한다. 체크포인트 SHA-256은 `5b2c27a2bd93833984cdd30a81de992f194a2a1fac6a9d6e471caf17845ee888`이다. 재학습, 파인튜닝, 가중치 변경, 체크포인트 교체 없이 입력 검사와 추론 전후 처리 범위에서 개선한다. 기존 API 경로, multipart 필드, 응답 형태를 유지한다.
 
 ## 이전 측정과 검증 기준
 

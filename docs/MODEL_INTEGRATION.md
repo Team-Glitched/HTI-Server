@@ -1,6 +1,6 @@
 # 자체 신경망 모델 연결 지점
 
-현재 서버는 `app/weight/humtrans-max-v4-factorized/vocal-v4-final.pt`가 있고
+현재 서버는 `app/models/hti_vocal/weights/humtrans-max-v4-factorized/vocal-v4-final.pt`가 있고
 PyTorch를 사용할 수 있으면 `NeuralPitchExtractor`를 기본 사용한다. 체크포인트에는
 시간 디코더 설정과 검증셋에서 고른 임계값, 선택적으로 발성 보정기(`voicingRefiner`)와
 옥타브 융합(`octaveFusion`) 설정이 들어 있다.

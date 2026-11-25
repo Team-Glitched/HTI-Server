@@ -25,11 +25,10 @@ AI 서버다. 제품 UI는 제공하지 않으며 HTTP API로만 사용한다. �
 | `app/router.py` | 라우팅 정의: 요청 검증, 변환 호출, 응답 형식 |
 | `app/model_manager.py` | `ModelManager`: 설정대로 모델과 변환 구성요소(추출기, 디코더, Basic Pitch 워커 풀, 동시 처리 수, 결과 저장소)를 불러와 라우터에 제공하고 종료 시 정리한다 |
 | `app/convert/` | 변환 처리: 도메인 타입(`domain/`), 변환 흐름·AUTO 분기(`application/`), 디코딩·음높이 추출·보정·전처리·Basic Pitch 워커 풀·동시 처리 계산·결과 저장(`infrastructure/`) |
-| `app/models/` | 모델 코드와 그 가중치(`<모델>/weights/`): HTI v4 신경망(`hti_vocal/`), GTCRN·PESTO, RMVPE·SOME(가중치는 선택), Basic Pitch 워커와 설치 스크립트(`basic_pitch/`) |
-| `app/weight/` | HTI 가중치. 운영 체크포인트 `humtrans-max-v4-factorized/vocal-v4-final.pt` (`V4_CHECKPOINT`) |
+| `app/models/` | 모델 코드와 그 가중치(`<모델>/weights/`): HTI v4 신경망(`hti_vocal/`, 운영 체크포인트 `weights/humtrans-max-v4-factorized/vocal-v4-final.pt` = `V4_CHECKPOINT`), GTCRN·PESTO, RMVPE·SOME(가중치는 선택), Basic Pitch 워커와 설치 스크립트(`basic_pitch/`) |
 | `tests/`, `docs/` | 테스트, 설계·운영 문서 |
 
-의존 방향은 `main` → `load_env`·`model_manager`·`router` → `convert` → `models`·`weight`다.
+의존 방향은 `main` → `load_env`·`model_manager`·`router` → `convert` → `models`다.
 변환 결과 JSON은 실행 중 `data/transcriptions/`에 저장된다(저장소에는 없으며 시작 시 생성).
 
 ## 실행
@@ -102,7 +101,7 @@ docker run --rm --gpus all -p 8000:8000 -v "$PWD/data:/service/data" hti-midi-se
 ### 운영 체크포인트
 
 이미지에 포함되는 기본 가중치는
-`app/weight/humtrans-max-v4-factorized/vocal-v4-final.pt` 하나다.
+`app/models/hti_vocal/weights/humtrans-max-v4-factorized/vocal-v4-final.pt` 하나다.
 
 - SHA-256: `5b2c27a2bd93833984cdd30a81de992f194a2a1fac6a9d6e471caf17845ee888`
 - 형식: PyTorch 체크포인트(`modelState`, `config`, `sequenceDecoder`, 선택 항목
@@ -199,7 +198,7 @@ FFmpeg 디코딩, 원자적 파일 저장, HTTP 업로드 및 결과 조회를 �
 데이터 준비, 학습, 벤치마크, 평가 리포트와 실험 이력은
 [`Team-Glitched/HTI-Training`](https://github.com/Team-Glitched/HTI-Training)에서 관리한다.
 새 체크포인트를 운영에 반영할 때는 학습 저장소에서 평가 근거를 남긴 뒤, 이 저장소의
-`app/weight/`와 `.gitignore`·`.dockerignore` 예외, `pyproject.toml` package-data의 기본 경로를 함께
+`app/models/hti_vocal/weights/`와 `.gitignore`·`.dockerignore` 예외, `pyproject.toml` package-data, `V4_CHECKPOINT`를 함께
 바꾼다. 모델 구조나 후처리(`app/models/hti_vocal/`)를 바꾸면 학습 저장소가 고정한
 서버 커밋도 갱신해야 한다.
 

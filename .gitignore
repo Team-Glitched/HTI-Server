@@ -8,11 +8,11 @@ __pycache__/
 logs/
 # Conversion results written at runtime (FileTranscriptionStore creates the directory).
 data/
-# HTI weights: only the production checkpoint is tracked; other local candidates stay untracked.
-app/weight/*/
-!app/weight/humtrans-max-v4-factorized/
-app/weight/humtrans-max-v4-factorized/*
-!app/weight/humtrans-max-v4-factorized/vocal-v4-final.pt
+# HTI checkpoints: only the production v4 is tracked; other local candidates stay untracked.
+app/models/hti_vocal/weights/*/
+!app/models/hti_vocal/weights/humtrans-max-v4-factorized/
+app/models/hti_vocal/weights/humtrans-max-v4-factorized/*
+!app/models/hti_vocal/weights/humtrans-max-v4-factorized/vocal-v4-final.pt
 # Optional model weights, mounted at runtime and never shipped.
 app/models/rmvpe/weights/
 app/models/some/weights/

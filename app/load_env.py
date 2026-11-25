@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 from app.convert.infrastructure.torch_device import DEVICES
-from app.weight import V4_CHECKPOINT
+from app.models.hti_vocal import V4_CHECKPOINT
 
 DEFAULT_MODEL_PATH = V4_CHECKPOINT
 TRANSCRIPTIONS_DIR = Path(__file__).resolve().parent.parent / "data" / "transcriptions"

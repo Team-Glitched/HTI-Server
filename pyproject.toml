@@ -35,7 +35,7 @@ separation = [
 include = ["app*"]
 
 [tool.setuptools.package-data]
-"app.weight" = ["humtrans-max-v4-factorized/vocal-v4-final.pt"]
+"app.models.hti_vocal" = ["weights/humtrans-max-v4-factorized/vocal-v4-final.pt"]
 "app.models.pesto" = ["weights/*.ckpt", "LICENSE.md", "UPSTREAM_README.md"]
 "app.models.rmvpe" = ["LICENSE", "RVC_LICENSE", "UPSTREAM_README.md"]
 "app.models.some" = ["LICENSE", "UPSTREAM_README.md"]

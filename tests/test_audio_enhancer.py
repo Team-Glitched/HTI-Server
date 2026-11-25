@@ -11,7 +11,7 @@ from app.convert.infrastructure.audio_enhancer import (
     enhance_audio,
 )
 from app.convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
-from app.weight import V4_CHECKPOINT
+from app.models.hti_vocal import V4_CHECKPOINT
 
 
 def _harmonic_humming(

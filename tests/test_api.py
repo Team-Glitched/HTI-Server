@@ -15,7 +15,7 @@ from app.convert.infrastructure.file_transcription_store import FileTranscriptio
 from app.convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
 from app.load_env import DEFAULT_MODEL_PATH, load_env
 from app.model_manager import build_pitch_extractor
-from app.weight import V4_CHECKPOINT
+from app.models.hti_vocal import V4_CHECKPOINT
 from tests.support import api_client
 
 
