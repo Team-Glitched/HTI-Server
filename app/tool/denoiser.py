@@ -1,9 +1,8 @@
-"""Noise removal before model selection: adaptive GTCRN denoising, HDemucs vocal separation and
-Conv-TasNet speaker separation (``enhance`` modes), and ``Denoiser``, the pipeline's tool."""
+"""Noise removal before model selection: adaptive GTCRN denoising (``enhance`` modes), and
+``Denoiser``, the pipeline's tool."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-import importlib.util
 import logging
 import math
 from pathlib import Path
@@ -17,7 +16,7 @@ from app.pipeline.types import AudioBuffer
 from app.tool.device import torch_device
 
 LOGGER = logging.getLogger(__name__)
-ENHANCEMENT_MODES = frozenset({"auto", "off", "denoise", "vocal", "speaker"})
+ENHANCEMENT_MODES = frozenset({"auto", "off", "denoise"})
 
 _MIN_ENHANCE_SAMPLES = 2_048
 _MODEL_LOCK = threading.Lock()
@@ -35,15 +34,9 @@ class EnhancementReport:
 
 @dataclass(frozen=True)
 class EnhancerWeights:
-    """Enhancement checkpoints: GTCRN is bundled; HDemucs and Conv-TasNet run only when mounted."""
+    """Enhancement checkpoint: GTCRN is bundled."""
 
     gtcrn: Path = weights_path("gtcrn", "model_trained_on_dns3.tar")
-    hdemucs: Path = weights_path("hdemucs", "hdemucs_high_trained.pt")
-    convtasnet: Path = weights_path("convtasnet", "conv_tasnet_base_libri2mix.pt")
-
-
-def _torchaudio_available() -> bool:
-    return importlib.util.find_spec("torchaudio") is not None
 
 
 def _resample(
@@ -103,46 +96,6 @@ def _get_gtcrn_model(checkpoint_path: Path):
         bundle = (model, window)
         _LOADED_MODELS[key] = bundle
         return bundle
-
-
-def _get_hdemucs_model(checkpoint_path: Path):
-    key = ("hdemucs", str(checkpoint_path.resolve()))
-    cached = _LOADED_MODELS.get(key)
-    if cached is not None:
-        return cached
-    with _MODEL_LOCK:
-        cached = _LOADED_MODELS.get(key)
-        if cached is not None:
-            return cached
-        import torch
-        import torchaudio
-
-        model = torchaudio.models.hdemucs_high(sources=["drums", "bass", "other", "vocals"])
-        state = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
-        model.load_state_dict(state)
-        model.eval().to(torch_device())
-        _LOADED_MODELS[key] = model
-        return model
-
-
-def _get_convtasnet_model(checkpoint_path: Path):
-    key = ("convtasnet", str(checkpoint_path.resolve()))
-    cached = _LOADED_MODELS.get(key)
-    if cached is not None:
-        return cached
-    with _MODEL_LOCK:
-        cached = _LOADED_MODELS.get(key)
-        if cached is not None:
-            return cached
-        import torch
-        import torchaudio
-
-        model = torchaudio.models.ConvTasNet(num_sources=2)
-        state = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
-        model.load_state_dict(state)
-        model.eval().to(torch_device())
-        _LOADED_MODELS[key] = model
-        return model
 
 
 def warmup_gtcrn(ckpt: Path = EnhancerWeights.gtcrn) -> None:
@@ -220,7 +173,6 @@ def _denoise_gtcrn(
     gmean = np.exp(np.mean(np.log(bg_band + 1e-8), axis=0))
     amean = np.mean(bg_band + 1e-8, axis=0)
     bg_flat = float(np.median(gmean / amean))
-    bg_crest = float(np.median(np.max(bg_band, axis=0) / (np.mean(bg_band, axis=0) + 1e-8)))
 
     if sample_rate <= 16_000:
         enhanced = _resample(enh16, 16_000, sample_rate, target_len=len(samples))
@@ -235,130 +187,7 @@ def _denoise_gtcrn(
         "snr_db": snr_db,
         "noise_ratio": noise_ratio,
         "bg_flat": bg_flat,
-        "bg_crest": bg_crest,
     }
-
-
-def _separate_vocals_hdemucs(
-    samples: np.ndarray,
-    sample_rate: int,
-    checkpoint_path: Path,
-) -> np.ndarray:
-    import torch
-
-    model = _get_hdemucs_model(checkpoint_path)
-    x44 = _resample(samples, sample_rate, 44_100)
-    ref_std = max(float(np.std(x44)), 1e-5)
-    norm_x44 = (x44 / ref_std).astype(np.float32)
-
-    chunk_len = 529_200  # 12.0s at 44.1 kHz
-    overlap = 44_100     # 1.0s linear crossfade
-    total = len(norm_x44)
-    if total <= chunk_len:
-        t_in = torch.from_numpy(norm_x44)[None, None, :].repeat(1, 2, 1).to(torch_device())
-        with torch.inference_mode():
-            voc44 = model(t_in)[0, 3].mean(dim=0).cpu().numpy()
-    else:
-        step = chunk_len - overlap
-        acc = np.zeros(total, dtype=np.float64)
-        wsum = np.zeros(total, dtype=np.float64)
-        for start in range(0, total, step):
-            end = min(total, start + chunk_len)
-            seg = norm_x44[start:end]
-            t_in = torch.from_numpy(seg)[None, None, :].repeat(1, 2, 1).to(torch_device())
-            with torch.inference_mode():
-                voc_seg = model(t_in)[0, 3].mean(dim=0).cpu().numpy()
-            w = np.ones(len(voc_seg), dtype=np.float64)
-            if start > 0:
-                fade = min(overlap, len(voc_seg) // 2)
-                w[:fade] = np.linspace(0.0, 1.0, fade)
-            if end < total:
-                fade = min(overlap, len(voc_seg) // 2)
-                w[-fade:] = np.linspace(1.0, 0.0, fade)
-            acc[start:end] += voc_seg * w
-            wsum[start:end] += w
-            if end == total:
-                break
-        voc44 = (acc / np.maximum(wsum, 1e-8)).astype(np.float32)
-
-    voc44 = (voc44 * ref_std).astype(np.float32)
-    out = _resample(voc44, 44_100, sample_rate, target_len=len(samples))
-    return _clamp_relative_peak(out, float(np.max(np.abs(samples))))
-
-
-def _separate_speaker_convtasnet(
-    samples: np.ndarray,
-    sample_rate: int,
-    checkpoint_path: Path,
-) -> np.ndarray:
-    import torch
-
-    model = _get_convtasnet_model(checkpoint_path)
-    x8 = _resample(samples, sample_rate, 8_000)
-    with torch.inference_mode():
-        est = model(torch.from_numpy(x8)[None, None, :].to(torch_device()))[0].cpu().numpy()
-
-    s0, s1 = est[0], est[1]
-    p0 = (float(np.dot(s0, x8)) / (float(np.dot(s0, s0)) + 1e-12)) * s0
-    p1 = (float(np.dot(s1, x8)) / (float(np.dot(s1, s1)) + 1e-12)) * s1
-    if len(p0) >= 800:
-        f0 = np.sqrt(np.mean(np.lib.stride_tricks.sliding_window_view(p0, 800)[::200] ** 2, axis=1))
-        f1 = np.sqrt(np.mean(np.lib.stride_tricks.sliding_window_view(p1, 800)[::200] ** 2, axis=1))
-        dom_score_0 = float(np.percentile(f0, 96))
-        dom_score_1 = float(np.percentile(f1, 96))
-    else:
-        dom_score_0 = float(np.sqrt(np.mean(p0 ** 2)))
-        dom_score_1 = float(np.sqrt(np.mean(p1 ** 2)))
-    dom8, sub8 = (p0, p1) if dom_score_0 >= dom_score_1 else (p1, p0)
-
-    if sample_rate <= 8_000 or samples.size < 1_024:
-        out = _resample(dom8.astype(np.float32), 8_000, sample_rate, target_len=len(samples))
-        return _clamp_relative_peak(out, float(np.max(np.abs(samples))))
-
-    dom_sr = _resample(dom8.astype(np.float32), 8_000, sample_rate, target_len=len(samples))
-    sub_sr = _resample(sub8.astype(np.float32), 8_000, sample_rate, target_len=len(samples))
-    n_fft = 1_024
-    win = torch.hann_window(n_fft)
-    stft_mix = torch.stft(torch.from_numpy(samples), n_fft, 256, n_fft, win, return_complex=True)
-    mag_dom = torch.abs(torch.stft(torch.from_numpy(dom_sr), n_fft, 256, n_fft, win, return_complex=True))
-    mag_sub = torch.abs(torch.stft(torch.from_numpy(sub_sr), n_fft, 256, n_fft, win, return_complex=True))
-    mask = (mag_dom ** 1.5) / (mag_dom ** 1.5 + mag_sub ** 1.5 + 1e-8)
-
-    lo_bin = max(1, round(300.0 * n_fft / sample_rate))
-    hi_bin = min(mask.shape[0] - 1, max(lo_bin + 1, round(3_800.0 * n_fft / sample_rate)))
-    if hi_bin < mask.shape[0]:
-        hi_ratio = mask[lo_bin:hi_bin, :].mean(dim=0, keepdim=True)
-        mask[hi_bin:, :] = hi_ratio
-
-    out = torch.istft(stft_mix * mask, n_fft, 256, n_fft, win, length=len(samples)).numpy()
-    return _clamp_relative_peak(out.astype(np.float32), float(np.max(np.abs(samples))))
-
-
-def _maybe_post_denoise(
-    samples: np.ndarray,
-    sample_rate: int,
-    prefix: str,
-    mode: str,
-    gtcrn_ckpt: Path,
-) -> EnhancementReport:
-    if not gtcrn_ckpt.is_file():
-        return EnhancementReport(samples=samples, applied=prefix, mode=mode)
-    enh, stats = _denoise_gtcrn(samples, sample_rate, gtcrn_ckpt)
-    if stats["noise_ratio"] >= 0.04:
-        return EnhancementReport(
-            samples=enh,
-            applied=f"{prefix}+gtcrn",
-            mode=mode,
-            snr_db=stats["snr_db"],
-            noise_ratio=stats["noise_ratio"],
-        )
-    return EnhancementReport(
-        samples=samples,
-        applied=prefix,
-        mode=mode,
-        snr_db=stats["snr_db"],
-        noise_ratio=stats["noise_ratio"],
-    )
 
 
 def enhance_audio(
@@ -368,7 +197,7 @@ def enhance_audio(
     mode: str = "auto",
     weights: EnhancerWeights = EnhancerWeights(),
 ) -> EnhancementReport:
-    """Apply noise suppression / vocal separation / speaker separation according to mode."""
+    """Apply noise suppression according to mode."""
     normalized_mode = str(mode or "auto").strip().lower()
     if normalized_mode not in ENHANCEMENT_MODES:
         raise ValueError(
@@ -385,9 +214,6 @@ def enhance_audio(
         return EnhancementReport(samples=arr, applied="none", mode=normalized_mode)
 
     gtcrn_ckpt = weights.gtcrn
-    hdemucs_ckpt = weights.hdemucs
-    convtasnet_ckpt = weights.convtasnet
-    has_ta = _torchaudio_available()
 
     if normalized_mode == "denoise":
         if not gtcrn_ckpt.is_file():
@@ -401,38 +227,8 @@ def enhance_audio(
             noise_ratio=stats["noise_ratio"],
         )
 
-    if normalized_mode == "vocal":
-        if has_ta and hdemucs_ckpt.is_file():
-            vocals = _separate_vocals_hdemucs(arr, sample_rate, hdemucs_ckpt)
-            return _maybe_post_denoise(vocals, sample_rate, "hdemucs", normalized_mode, gtcrn_ckpt)
-        if gtcrn_ckpt.is_file():
-            enh, stats = _denoise_gtcrn(arr, sample_rate, gtcrn_ckpt)
-            return EnhancementReport(
-                samples=enh,
-                applied="gtcrn",
-                mode=normalized_mode,
-                snr_db=stats["snr_db"],
-                noise_ratio=stats["noise_ratio"],
-            )
-        return EnhancementReport(samples=arr, applied="none", mode=normalized_mode)
-
-    if normalized_mode == "speaker":
-        if has_ta and convtasnet_ckpt.is_file():
-            fg = _separate_speaker_convtasnet(arr, sample_rate, convtasnet_ckpt)
-            return _maybe_post_denoise(fg, sample_rate, "convtasnet", normalized_mode, gtcrn_ckpt)
-        if gtcrn_ckpt.is_file():
-            enh, stats = _denoise_gtcrn(arr, sample_rate, gtcrn_ckpt)
-            return EnhancementReport(
-                samples=enh,
-                applied="gtcrn",
-                mode=normalized_mode,
-                snr_db=stats["snr_db"],
-                noise_ratio=stats["noise_ratio"],
-            )
-        return EnhancementReport(samples=arr, applied="none", mode=normalized_mode)
-
-    # mode == "auto": run fast GTCRN probe once, route to HDemucs on musical chord bleed,
-    # keep GTCRN output when significant noise is present, and pass clean solo humming untouched.
+    # mode == "auto": run fast GTCRN probe once, keep GTCRN output when significant noise
+    # is present, and pass clean solo humming untouched.
     if not gtcrn_ckpt.is_file():
         return EnhancementReport(samples=arr, applied="none", mode=normalized_mode)
 
@@ -458,19 +254,6 @@ def enhance_audio(
             noise_ratio=stats["noise_ratio"],
         )
 
-    is_music_bleed = (
-        has_ta
-        and hdemucs_ckpt.is_file()
-        and yp_act < 0.90
-        and stats["snr_db"] < 22.0
-        and stats["bg_flat"] < 0.12
-        and stats["bg_crest"] > 18.0
-        and stats["noise_ratio"] >= 0.12
-    )
-    if is_music_bleed:
-        vocals = _separate_vocals_hdemucs(arr, sample_rate, hdemucs_ckpt)
-        return _maybe_post_denoise(vocals, sample_rate, "hdemucs", normalized_mode, gtcrn_ckpt)
-
     if stats["noise_ratio"] >= 0.025 or (stats["snr_db"] < 26.0 and yp_act < 0.94):
         return EnhancementReport(
             samples=enh_gtcrn,
@@ -492,7 +275,7 @@ def enhance_audio(
 @dataclass(frozen=True)
 class Denoised:
     audio: AudioBuffer
-    # The backend that ran ("none", "gtcrn", "hdemucs+gtcrn", ...), reported as diagnostics.enhancement.
+    # The backend that ran ("none" or "gtcrn"), reported as diagnostics.enhancement.
     applied: str
 
 

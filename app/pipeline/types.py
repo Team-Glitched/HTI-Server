@@ -32,12 +32,9 @@ class PitchTrack:
     frames: tuple[PitchFrame, ...]
     duration_seconds: float
     engine: str
-    calibrated_note_ends: tuple[float, ...] | None = None
-    calibrated_notes: tuple[tuple[int, float, float], ...] | None = None
-    calibrated_min_note_seconds: float | None = None
 
 
-_VALID_ENHANCE_MODES = frozenset({"auto", "off", "denoise", "vocal", "speaker"})
+_VALID_ENHANCE_MODES = frozenset({"auto", "off", "denoise"})
 
 
 @dataclass(frozen=True)
@@ -137,7 +134,7 @@ class PitchExtractor(Protocol):
 
     name: str
 
-    def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack: ...
+    def extract(self, audio: AudioBuffer) -> PitchTrack: ...
 
 
 class Transcriber(Protocol):

@@ -1,4 +1,3 @@
-from pathlib import Path
 import unittest
 
 import numpy as np
@@ -8,7 +7,6 @@ from app.pipeline.types import AudioBuffer
 from app.tool.denoiser import (
     Denoiser,
     EnhancerWeights,
-    _torchaudio_available,
     enhance_audio,
 )
 from app.tool.hti_vocal import NeuralPitchExtractor
@@ -71,7 +69,7 @@ class AudioEnhancerTest(unittest.TestCase):
         enh_floor = float(np.sqrt(np.mean(rep_noisy.samples[:lead] ** 2)))
         self.assertLess(enh_floor, raw_floor * 0.4)
 
-    def test_invalid_mode_and_missing_optional_checkpoint_fallbacks(self) -> None:
+    def test_invalid_mode_and_off_mode(self) -> None:
         clean = _harmonic_humming(duration_s=1.2, sample_rate=22_050)
         with self.assertRaises(ValueError):
             enhance_audio(clean, 22_050, mode="invalid_mode")
@@ -79,17 +77,11 @@ class AudioEnhancerTest(unittest.TestCase):
         rep_off = enhance_audio(clean, 22_050, mode="off")
         self.assertEqual("none", rep_off.applied)
 
-        missing = EnhancerWeights(
-            hdemucs=Path("/nonexistent/hdemucs.pt"), convtasnet=Path("/nonexistent/convtasnet.pt")
-        )
-        self.assertEqual("gtcrn", enhance_audio(clean, 22_050, mode="vocal", weights=missing).applied)
-        self.assertEqual("gtcrn", enhance_audio(clean, 22_050, mode="speaker", weights=missing).applied)
-
     def test_white_noise_through_denoiser_and_neural_extractor_produces_zero_notes(self) -> None:
         ckpt = V4_CHECKPOINT
         if not ckpt.is_file():
             self.skipTest("vocal-v4-final.pt missing")
-        ext = NeuralPitchExtractor(ckpt, device="cpu", use_rmvpe=False, use_some=False)
+        ext = NeuralPitchExtractor(ckpt, device="cpu")
         noise = np.random.default_rng(11).normal(0.0, 1e-3, 2 * 22_050).astype(np.float32)
         buf = AudioBuffer(samples=tuple(noise.tolist()), sample_rate=22_050, duration_seconds=2.0)
         denoised = Denoiser().run(buf, "auto")
@@ -97,38 +89,3 @@ class AudioEnhancerTest(unittest.TestCase):
         segs = NoteBuilder.segment(tr.frames, tr.duration_seconds, 0.08)
         self.assertEqual([], segs)
         self.assertIn(denoised.applied, {"none", "gtcrn"})
-
-    @unittest.skipUnless(
-        _torchaudio_available() and EnhancerWeights().hdemucs.is_file(),
-        "HDemucs optional checkpoint or torchaudio unavailable",
-    )
-    def test_hdemucs_vocal_mode_and_auto_chord_routing(self) -> None:
-        sr = 22_050
-        hum = _harmonic_humming(freq_hz=220.0, duration_s=2.0, sample_rate=sr, amp=0.20)
-        t = np.arange(len(hum), dtype=np.float32) / sr
-        chord = 0.07 * (
-            np.sin(2.0 * np.pi * 261.63 * t)
-            + 0.8 * np.sin(2.0 * np.pi * 329.63 * t)
-            + 0.8 * np.sin(2.0 * np.pi * 392.00 * t)
-        )
-        mix = (hum + chord).astype(np.float32)
-        rep_auto = enhance_audio(mix, sr, mode="auto")
-        self.assertTrue(rep_auto.applied.startswith("hdemucs"))
-        rep_voc = enhance_audio(mix, sr, mode="vocal")
-        self.assertTrue(rep_voc.applied.startswith("hdemucs"))
-        self.assertEqual(len(mix), len(rep_voc.samples))
-        self.assertTrue(np.isfinite(rep_voc.samples).all())
-
-    @unittest.skipUnless(
-        _torchaudio_available() and EnhancerWeights().convtasnet.is_file(),
-        "Conv-TasNet optional checkpoint or torchaudio unavailable",
-    )
-    def test_convtasnet_speaker_separation_mode(self) -> None:
-        sr = 22_050
-        fg = _harmonic_humming(freq_hz=220.0, duration_s=1.8, sample_rate=sr, amp=0.25)
-        bg = _harmonic_humming(freq_hz=370.0, duration_s=1.8, sample_rate=sr, amp=0.08, lead_silence_s=0.0)
-        mix = (fg + bg).astype(np.float32)
-        rep = enhance_audio(mix, sr, mode="speaker")
-        self.assertTrue(rep.applied.startswith("convtasnet"))
-        self.assertEqual(len(mix), len(rep.samples))
-        self.assertTrue(np.isfinite(rep.samples).all())

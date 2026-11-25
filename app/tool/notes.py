@@ -1,4 +1,4 @@
-"""Pitch track → MIDI notes: note segmentation, calibration and tick alignment."""
+"""Pitch track → MIDI notes: note segmentation and tick alignment."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -30,42 +30,12 @@ class NoteBuilder:
 
     def build(self, track: PitchTrack, options: TranscriptionOptions) -> TranscriptionResult:
         min_note_seconds = options.min_note_ms / 1_000
-        calibration_matches_min_note = (
-            track.calibrated_min_note_seconds is None
-            or abs(track.calibrated_min_note_seconds - min_note_seconds) <= 1e-4
+        segments = self.segment(
+            track.frames,
+            track.duration_seconds,
+            min_note_seconds,
+            preserve_short_repeats=self._preserve_short_repeats,
         )
-        if track.calibrated_notes is not None and calibration_matches_min_note:
-            segments = []
-            cal_notes = track.calibrated_notes
-            for idx, (pitch_int, start_seconds, end_seconds) in enumerate(cal_notes):
-                upper = (
-                    float(cal_notes[idx + 1][1])
-                    if idx + 1 < len(cal_notes)
-                    else track.duration_seconds
-                )
-                s_val = float(start_seconds)
-                e_val = max(s_val + min_note_seconds, min(upper, float(end_seconds)))
-                segments.append(_Segment(s_val, e_val, [float(pitch_int)]))
-        else:
-            segments = self.segment(
-                track.frames,
-                track.duration_seconds,
-                min_note_seconds,
-                preserve_short_repeats=self._preserve_short_repeats,
-            )
-            if (
-                track.calibrated_note_ends is not None
-                and calibration_matches_min_note
-                and len(track.calibrated_note_ends) == len(segments)
-            ):
-                for idx, segment in enumerate(segments):
-                    upper = (
-                        segments[idx + 1].start_seconds
-                        if idx + 1 < len(segments)
-                        else track.duration_seconds
-                    )
-                    calibrated = float(track.calibrated_note_ends[idx])
-                    segment.end_seconds = max(segment.start_seconds + min_note_seconds, min(upper, calibrated))
         notes = tuple(self._to_midi_note(segment, options) for segment in segments)
         return TranscriptionResult(
             bpm=options.bpm,

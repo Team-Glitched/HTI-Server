@@ -25,7 +25,7 @@ class TrainingConfig:
     onset_threshold: float = 0.5
     onset_tolerance_ms: float = 50.0
     seed: int = 20_260_927
-    model_version: str = "v1"
+    model_version: str = "v4"
     balanced_performer_sampling: bool = False
     performer_sampling_exponent: float = 1.0
     augmentation: bool = False
@@ -71,8 +71,8 @@ class TrainingConfig:
             raise ValueError("onset_threshold must be between 0 and 1")
         if self.onset_tolerance_ms < 0:
             raise ValueError("onset_tolerance_ms must not be negative")
-        if self.model_version not in {"v1", "v2", "v3", "v4"}:
-            raise ValueError("model_version must be v1, v2, v3, or v4")
+        if self.model_version != "v4":
+            raise ValueError("model_version must be v4")
         if self.early_stopping_patience < 0:
             raise ValueError("early_stopping_patience must not be negative")
         if not 0 <= self.performer_sampling_exponent <= 1:

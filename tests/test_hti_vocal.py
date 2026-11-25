@@ -12,7 +12,7 @@ AUDIO = AudioBuffer(samples=(0.0,) * 100, sample_rate=100, duration_seconds=1.0)
 class FakePitchExtractor:
     name = "fake-pitch"
 
-    def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack:
+    def extract(self, audio: AudioBuffer) -> PitchTrack:
         frames = []
         for index in range(100):
             time_seconds = index / 100
@@ -259,89 +259,6 @@ class HtiVocalTest(unittest.TestCase):
         )
         self.assertEqual(2, len(segs_landing))
         self.assertEqual([55, 53], [round(NoteBuilder.core_pitch(s.pitches)) for s in segs_landing])
-
-    def test_execute_applies_calibrated_note_ends_from_pitch_track(self) -> None:
-        class CalibratedExtractor(FakePitchExtractor):
-            def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack:
-                base = super().extract(audio)
-                # Extend first note to legato connect (0.50s), shrink second note below min_note -> clamped
-                return PitchTrack(
-                    base.frames,
-                    base.duration_seconds,
-                    base.engine,
-                    calibrated_note_ends=(0.50, 0.85),
-                )
-
-        use_case = HtiVocal(CalibratedExtractor(), NoteBuilder())
-        result = use_case.execute(AUDIO, TranscriptionOptions(bpm=120, ppq=480, velocity=100))
-        self.assertEqual(2, len(result.midi_notes))
-        first, second = result.midi_notes
-        self.assertEqual(96, first.start_tick)
-        self.assertEqual(480 - 96, first.duration_tick)
-        self.assertEqual(480, second.start_tick)
-        self.assertEqual(round(0.35 * 960), second.duration_tick)
-
-    def test_execute_applies_calibrated_notes_from_pitch_track(self) -> None:
-        class CalibratedNotesExtractor(FakePitchExtractor):
-            def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack:
-                return PitchTrack(
-                    frames=(),
-                    duration_seconds=audio.duration_seconds,
-                    engine="hti-vocal-neural-v4",
-                    calibrated_notes=((50, 0.00, 0.25), (54, 0.25, 0.60)),
-                )
-
-        result = HtiVocal(CalibratedNotesExtractor(), NoteBuilder()).execute(
-            AUDIO, TranscriptionOptions(bpm=120, ppq=480, velocity=100)
-        )
-        self.assertEqual(2, len(result.midi_notes))
-        self.assertEqual((50, 54), tuple(note.pitch for note in result.midi_notes))
-        self.assertEqual(0, result.midi_notes[0].start_tick)
-        self.assertEqual(round(0.25 * 960), result.midi_notes[0].duration_tick)
-        self.assertEqual(round(0.25 * 960), result.midi_notes[1].start_tick)
-        self.assertEqual(round(0.60 * 960) - round(0.25 * 960), result.midi_notes[1].duration_tick)
-
-    def test_execute_respects_arbitrary_min_note_ms_with_calibrated_notes(self) -> None:
-        seen_min_notes: list[float] = []
-
-        class DynamicCalibratedExtractor(FakePitchExtractor):
-            def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack:
-                seen_min_notes.append(min_note_seconds)
-                base = super().extract(audio)
-                return PitchTrack(
-                    frames=base.frames,
-                    duration_seconds=audio.duration_seconds,
-                    engine="hti-vocal-neural-v4",
-                    calibrated_notes=((50, 0.00, 0.05), (54, 0.25, 0.60)),
-                    calibrated_min_note_seconds=min_note_seconds,
-                )
-
-        use_case = HtiVocal(DynamicCalibratedExtractor(), NoteBuilder())
-        for min_ms in (79, 80, 81, 120):
-            res = use_case.execute(
-                AUDIO, TranscriptionOptions(bpm=120, ppq=480, velocity=100, min_note_ms=min_ms)
-            )
-            self.assertEqual((50, 54), tuple(n.pitch for n in res.midi_notes))
-            self.assertEqual(round(min_ms * 960 / 1000), res.midi_notes[0].duration_tick)
-        self.assertEqual([0.079, 0.080, 0.081, 0.120], seen_min_notes)
-
-        # If an extractor returns calibration stamped for a different min_note_seconds,
-        # the note builder ignores the mismatched calibration and segments the frames directly.
-        class MismatchedExtractor(FakePitchExtractor):
-            def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack:
-                base = super().extract(audio)
-                return PitchTrack(
-                    frames=base.frames,
-                    duration_seconds=audio.duration_seconds,
-                    engine="hti-vocal-neural-v4",
-                    calibrated_notes=((40, 0.00, 0.90),),
-                    calibrated_min_note_seconds=0.08,
-                )
-
-        mismatch_res = HtiVocal(MismatchedExtractor(), NoteBuilder()).execute(
-            AUDIO, TranscriptionOptions(bpm=120, ppq=480, min_note_ms=120)
-        )
-        self.assertEqual((60, 64), tuple(n.pitch for n in mismatch_res.midi_notes))
 
 
 if __name__ == "__main__":

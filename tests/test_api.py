@@ -114,7 +114,7 @@ class ApiTest(unittest.TestCase):
             wf.setframerate(sr)
             wf.writeframes(pcm.tobytes())
 
-        extractor = NeuralPitchExtractor(ckpt, device="cpu", use_rmvpe=False, use_some=False)
+        extractor = NeuralPitchExtractor(ckpt, device="cpu")
         client = api_client(
             decoder=FfmpegAudioDecoder(),
             denoiser=Denoiser(),
@@ -134,12 +134,13 @@ class ApiTest(unittest.TestCase):
         self.assertEqual("none", payload["diagnostics"]["enhancement"])
 
     def test_enhance_form_field_validation_and_passthrough(self) -> None:
-        bad = self.client.post(
-            "/api/v1/clips/42/hti-transform",
-            files={"audio": ("recording.wav", b"wave", "audio/wav")},
-            data={"enhance": "invalid_mode"},
-        )
-        self.assertEqual(422, bad.status_code)
+        for bad_mode in ("invalid_mode", "vocal"):
+            bad = self.client.post(
+                "/api/v1/clips/42/hti-transform",
+                files={"audio": ("recording.wav", b"wave", "audio/wav")},
+                data={"enhance": bad_mode},
+            )
+            self.assertEqual(422, bad.status_code)
 
         for mode in ("auto", "off", "denoise"):
             ok = self.client.post(

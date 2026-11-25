@@ -25,8 +25,8 @@ AI 서버다. 제품 UI는 제공하지 않으며 HTTP API로만 사용한다. �
 | `app/router.py` | 라우팅 정의: 요청 검증, 변환 호출, 응답 형식 |
 | `app/model_manager.py` | `ModelManager`: 설정대로 tool을 불러와 파이프라인을 조립하고, 결과 저장소·동시 처리 수와 함께 라우터에 제공하며 종료 시 정리한다 |
 | `app/pipeline/` | 변환 파이프라인 조립(`pipeline.py`)과 단계 사이에 오가는 타입·tool 계약(`types.py`). 처리는 하지 않고 tool을 순서대로 부른다 |
-| `app/tool/` | 파이프라인이 조립하는 도구. 모델마다 하나씩 따로 쓸 수 있는 모듈: `decoder`(ffmpeg), `denoiser`(GTCRN·HDemucs·Conv-TasNet), `model_selector`(보컬/악기 판정), `hti_vocal`(v4 음높이 + `HtiVocal` 허밍 분기), `hti_refinement`(v4 보정), `pesto`·`rmvpe`·`some`·`yin`(음높이 측정기), `basic_pitch`(악기 워커 풀), `notes`(음높이 → MIDI 노트), `humming_input`, `device` |
-| `app/models/` | 모델 코드와 그 가중치(`<모델>/weights/`): HTI v4 신경망(`hti_vocal/`, 운영 체크포인트 `weights/humtrans-max-v4-factorized/vocal-v4-final.pt` = `V4_CHECKPOINT`), GTCRN·PESTO, RMVPE·SOME(가중치는 선택), Basic Pitch 워커와 설치 스크립트(`basic_pitch/`) |
+| `app/tool/` | 파이프라인이 조립하는 도구. 모델마다 하나씩 따로 쓸 수 있는 모듈: `decoder`(ffmpeg), `denoiser`(GTCRN), `model_selector`(보컬/악기 판정), `hti_vocal`(v4 음높이 + `HtiVocal` 허밍 분기), `hti_refinement`(v4 보정), `pesto`·`yin`(음높이 측정기), `basic_pitch`(악기 워커 풀), `notes`(음높이 → MIDI 노트), `humming_input`, `device` |
+| `app/models/` | 운영에서 쓰는 모델 코드와 그 가중치(`<모델>/weights/`): HTI v4 신경망(`hti_vocal/`, 운영 체크포인트 `weights/humtrans-max-v4-factorized/vocal-v4-final.pt` = `V4_CHECKPOINT`), GTCRN, PESTO, Basic Pitch 워커와 설치 스크립트(`basic_pitch/`) |
 | `app/capacity.py`, `app/result_store.py` | 서버 운영: 시작 시 동시 처리 수 계산, 변환 결과 JSON 저장·조회 |
 | `tests/`, `docs/` | 테스트, 설계·운영 문서 |
 
@@ -73,8 +73,8 @@ docker run --rm --gpus all -p 8000:8000 -v "$PWD/data:/service/data" hti-midi-se
 
 ### 장치, 모델 사전 적재, 동시 처리
 
-- `HTI_DEVICE`(`auto`·`cuda`·`mps`·`cpu`)가 정한 한 장치에서 v4 신경망, GTCRN 잡음 제거, PESTO,
-  (가중치가 있으면) RMVPE·SOME·HDemucs·Conv-TasNet이 모두 돈다. `auto`는 CUDA → MPS → CPU 순이고,
+- `HTI_DEVICE`(`auto`·`cuda`·`mps`·`cpu`)가 정한 한 장치에서 v4 신경망, GTCRN 잡음 제거, PESTO가
+  모두 돈다. `auto`는 CUDA → MPS → CPU 순이고,
   명시한 장치가 없으면 시작에 실패한다. Basic Pitch는 별도 환경의 ONNX Runtime이 같은 장치를 쓴다
   (CUDA면 `CUDAExecutionProvider`, 그 외 CPU).
 - 서버는 요청을 받기 전에 모든 모델을 적재하고 한 번씩 실행한다. Basic Pitch는 요청마다 프로세스를
@@ -119,13 +119,8 @@ docker run --rm --gpus all -p 8000:8000 -v "$PWD/data:/service/data" hti-midi-se
 - HumTrans의 `CC BY-NC 4.0` 조건에 따라 비상업적 연구·평가 용도로만 사용할 수 있다.
   상업 배포 전에는 상업 이용 가능한 데이터로 재학습해야 한다.
 
-다른 체크포인트(연구용 v4-acoustic, v8 multicorpus 등)는 HTI-Training 저장소에서
-받아 볼륨으로 마운트하고 `HTI_MODEL_PATH`로 지정한다. 선택 가중치 RMVPE
-(`app/models/rmvpe/weights/rmvpe.pt`), SOME(`app/models/some/weights/model.ckpt`와 `config.yaml`),
-HDemucs·Conv-TasNet(`app/models/hdemucs/weights/hdemucs_high_trained.pt`,
-`app/models/convtasnet/weights/conv_tasnet_base_libri2mix.pt` 또는 `HTI_HDEMUCS_MODEL_PATH`,
-`HTI_CONVTASNET_MODEL_PATH`, `.[separation]` 설치 필요)은 저장소와 이미지에 포함하지 않으며,
-마운트했을 때만 활성화된다.
+다른 체크포인트(연구용 v4-acoustic 등)는 HTI-Training 저장소에서 받아 볼륨으로 마운트하고
+`HTI_MODEL_PATH`로 지정한다. 서버는 v4 구조(`model_version: "v4"`)의 체크포인트만 읽는다.
 
 ## API
 

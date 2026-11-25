@@ -1,9 +1,9 @@
 """HTI v4 refinement: corrects the network's pitch, voicing and note boundaries with the consensus
-of the acoustic estimators (PESTO and YIN, plus RMVPE and SOME when mounted)."""
+of the acoustic estimators (PESTO and YIN)."""
 
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -216,10 +216,8 @@ def detect_acoustic_rearticulations(
     voiced: np.ndarray,
     existing_onsets: np.ndarray,
     min_spacing: int = 5,
-    salience_flux: np.ndarray | None = None,
-    some_bounds: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Detect repeated-note / syllable re-articulations from energy dips, flux, and SOME bounds."""
+    """Detect repeated-note / syllable re-articulations from energy dips."""
     out = np.asarray(existing_onsets, dtype=bool).copy()
     rms_arr = np.asarray(rms, dtype=np.float32)
     p_conf = np.asarray(pesto_conf, dtype=np.float32)
@@ -230,16 +228,6 @@ def detect_acoustic_rearticulations(
         return out
 
     spacing = max(2, int(min_spacing))
-    flux = (
-        np.asarray(salience_flux, dtype=np.float32)
-        if salience_flux is not None and len(salience_flux) == n
-        else None
-    )
-    bounds = (
-        np.asarray(some_bounds, dtype=np.float32)
-        if some_bounds is not None and len(some_bounds) == n
-        else None
-    )
 
     def _can_place(idx: int) -> bool:
         lo = max(0, idx - spacing + 1)
@@ -263,50 +251,14 @@ def detect_acoustic_rearticulations(
         pre_peak = float(np.max(rms_arr[t - 4 : t]))
         post_peak = float(np.max(rms_arr[t + 1 : t + 5]))
         is_local_min = cur <= float(np.min(rms_arr[t - 2 : t + 3])) + 1e-7
-        b_peak = (
-            float(np.max(bounds[max(0, t - 2) : min(n, t + 3)]))
-            if bounds is not None
-            else 0.0
-        )
         if is_local_min and pre_peak > 0.0 and post_peak >= 0.004:
-            # When SOME boundaries are available, moderate tremor dips (~0.43..0.62) require
-            # boundary or flux corroboration so held vowels are not falsely split.
-            deep_dip = cur < (0.42 if bounds is not None else 0.58) * pre_peak and cur < (
-                0.42 if bounds is not None else 0.58
-            ) * post_peak
-            corroborated_dip = (
-                bounds is not None
-                and b_peak >= 0.22
-                and cur < 0.65 * pre_peak
-                and cur < 0.65 * post_peak
-            )
-            if deep_dip or corroborated_dip:
+            deep_dip = cur < 0.58 * pre_peak and cur < 0.58 * post_peak
+            if deep_dip:
                 cand = t + 1
                 if cand + 1 < n and float(rms_arr[cand]) < 0.72 * float(rms_arr[cand + 1]) and voiced_arr[cand + 1]:
                     cand += 1
                 if _can_place(cand):
                     out[cand] = True
-                    continue
-
-        if flux is not None and float(flux[t]) >= float(flux[t - 1]) and float(flux[t]) > float(flux[t + 1]):
-            local_med = float(np.median(flux[max(0, t - 12) : min(n, t + 13)]))
-            if float(flux[t]) >= max(0.90, 3.5 * local_med) and is_local_min and pre_peak > 0.0 and post_peak >= 0.005:
-                if cur < 0.68 * pre_peak and cur < 0.68 * post_peak and _can_place(t + 1):
-                    out[t + 1] = True
-                    continue
-
-        if (
-            bounds is not None
-            and float(bounds[t]) >= 0.36
-            and float(bounds[t]) >= float(bounds[t - 1])
-            and float(bounds[t]) >= float(bounds[t + 1])
-            and pre_peak >= 0.005
-            and post_peak >= max(0.005, 0.38 * pre_peak)
-            and cur < 0.72 * pre_peak
-            and cur < (0.68 if float(bounds[t]) < 0.50 else 0.72) * post_peak
-            and _can_place(t + 1)
-        ):
-            out[t + 1] = True
     return out
 
 
@@ -637,24 +589,12 @@ def _rescue_mid_register_consensus(
     midi_min: int,
     max_idx: int,
     tuning_offset: float | np.ndarray,
-    some_midi: np.ndarray | None = None,
-    some_conf: np.ndarray | None = None,
 ) -> None:
     """Replace mid/high-register neural errors when acoustic estimators strongly agree."""
     det_idx = np.flatnonzero(detected)
     if len(det_idx) == 0:
         return
     midi_hi = float(midi_min + max_idx)
-    s_arr = (
-        np.asarray(some_midi, dtype=np.float32)
-        if some_midi is not None and len(some_midi) == len(result)
-        else None
-    )
-    sc_arr = (
-        np.asarray(some_conf, dtype=np.float32)
-        if some_conf is not None and len(some_conf) == len(result)
-        else None
-    )
     for run in np.split(det_idx, np.where(np.diff(det_idx) > 1)[0] + 1):
         if len(run) < 6:
             continue
@@ -673,28 +613,9 @@ def _rescue_mid_register_consensus(
             continue
         t_slice = _resolve_tuning_slice(tuning_offset, s, e)
         ac_m = 0.55 * pesto[s:e] + 0.45 * yin[s:e] - t_slice
-        if s_arr is not None and sc_arr is not None:
-            s_slice = s_arr[s:e]
-            sc_slice = sc_arr[s:e]
-            s_agrees = (
-                strong_ac
-                & np.isfinite(s_slice)
-                & (sc_slice >= 0.65)
-                & (np.abs(s_slice - ac_m) <= 0.75)
-            )
-            ac_m = np.where(s_agrees, 0.70 * ac_m + 0.30 * s_slice, ac_m).astype(np.float32)
         cur_m = result[s:e].astype(np.float32) + float(midi_min)
         err_thresh = np.where(pesto[s:e] < 60.5, 1.25, 2.25)
         bad_frames = strong_ac & (np.abs(cur_m - ac_m) >= err_thresh)
-        if s_arr is not None and sc_arr is not None:
-            s_slice = s_arr[s:e]
-            sc_slice = sc_arr[s:e]
-            some_agrees_cur = (
-                np.isfinite(s_slice)
-                & (sc_slice >= 0.65)
-                & (np.abs(cur_m - s_slice) <= 0.85)
-            )
-            bad_frames = bad_frames & (~some_agrees_cur)
         if int(np.sum(bad_frames)) < 4:
             continue
         track = np.where(strong_ac, ac_m, np.nan).astype(np.float32)
@@ -724,9 +645,6 @@ def _calibrate_melodic_plateaus(
     midi_min: int,
     max_idx: int,
     tuning_offset: float | np.ndarray,
-    some_midi: np.ndarray | None = None,
-    some_conf: np.ndarray | None = None,
-    some_bounds: np.ndarray | None = None,
     melodic_scale_calibration: bool = False,
     melodic_interval_refinement: bool = False,
 ) -> None:
@@ -743,21 +661,6 @@ def _calibrate_melodic_plateaus(
     )
     ac_raw = np.where(ac_valid, 0.55 * pesto + 0.45 * yin, np.nan)
     ac_track = np.where(ac_valid, ac_raw - tuning_offset, np.nan)
-    s_arr = (
-        np.asarray(some_midi, dtype=np.float32)
-        if some_midi is not None and len(some_midi) == n
-        else None
-    )
-    sc_arr = (
-        np.asarray(some_conf, dtype=np.float32)
-        if some_conf is not None and len(some_conf) == n
-        else None
-    )
-    sb_arr = (
-        np.asarray(some_bounds, dtype=np.float32)
-        if some_bounds is not None and len(some_bounds) == n
-        else None
-    )
 
     plateaus: list[list[Any]] = []
     i = 0
@@ -796,20 +699,7 @@ def _calibrate_melodic_plateaus(
             s2, e2, p2, on2, c_med_2 = plateaus[k]
             s3, e3, p3, on3, _ = plateaus[k + 1]
             dur2 = e2 - s2
-            b_mid = (
-                float(np.max(sb_arr[max(0, s2 - 1) : min(n, e2 + 2)]))
-                if sb_arr is not None
-                else 0.0
-            )
-            some_holds_p1 = False
-            if s_arr is not None and sc_arr is not None:
-                sm_win = s_arr[s1:e3]
-                sc_win = sc_arr[s1:e3]
-                sm_ok = np.isfinite(sm_win) & (sc_win >= 0.65)
-                if int(np.sum(sm_ok)) >= max(6, (e3 - s1) // 2):
-                    some_holds_p1 = abs(float(np.median(sm_win[sm_ok])) - p1) <= 0.45
-            max_arch = 13 if (sb_arr is not None and b_mid < 0.28) or some_holds_p1 else 9
-            is_arch_glitch = dur2 <= max_arch or (dur2 <= 12 and abs(c_med_2 - p1) <= 0.45)
+            is_arch_glitch = dur2 <= 9 or (dur2 <= 12 and abs(c_med_2 - p1) <= 0.45)
             if (
                 e1 == s2
                 and e2 == s3
@@ -848,33 +738,13 @@ def _calibrate_melodic_plateaus(
                 changed = True
                 break
 
-    if len(plateaus) >= 2 and (melodic_scale_calibration or (s_arr is not None and sb_arr is not None)):
+    if len(plateaus) >= 2 and melodic_scale_calibration:
         k = 0
         while k < len(plateaus) - 1:
             s1, e1, p1, on1, _ = plateaus[k]
             s2, e2, p2, on2, _ = plateaus[k + 1]
             dur1, dur2 = e1 - s1, e2 - s2
             at_phrase_start = k == 0 or (s1 - plateaus[k - 1][1]) >= (6 if melodic_scale_calibration else 8)
-            some_scoop = False
-            if s_arr is not None and sb_arr is not None:
-                b_edge = float(np.max(sb_arr[max(0, e1 - 2) : min(n, e1 + 3)]))
-                s1_fin = s_arr[s1:e1][np.isfinite(s_arr[s1:e1])]
-                s2_fin = s_arr[s1:e2][np.isfinite(s_arr[s1:e2])]
-                some_backs_p2 = (
-                    len(s2_fin) >= max(6, (e2 - s1) // 2)
-                    and abs(float(np.median(s2_fin)) - p2) <= 0.55
-                    and (len(s1_fin) == 0 or abs(float(np.median(s1_fin)) - p1) >= 0.55)
-                )
-                some_scoop = (
-                    at_phrase_start
-                    and e1 == s2
-                    and not on2
-                    and dur1 <= 12
-                    and dur2 >= max(16, int(1.6 * dur1))
-                    and 1 <= abs(p2 - p1) <= 2
-                    and b_edge < 0.28
-                    and some_backs_p2
-                )
             is_monotonic_attack_scoop = False
             if (
                 melodic_scale_calibration
@@ -885,24 +755,11 @@ def _calibrate_melodic_plateaus(
                 and dur2 >= 10
                 and 1 <= (p2 - p1) <= 2
             ):
-                is_flat_step = False
-                if melodic_interval_refinement and dur1 >= 10 and sb_arr is not None:
-                    b_edge_step = float(np.max(sb_arr[max(0, e1 - 2) : min(n, e1 + 3)]))
-                    fg_in = ac_track[s1 : min(n, e1 + 1)]
-                    fg_in = fg_in[np.isfinite(fg_in)]
-                    if (
-                        b_edge_step >= 0.30
-                        and len(fg_in) >= 8
-                        and float(np.percentile(fg_in[:-1], 75) - np.percentile(fg_in[:-1], 25)) <= 0.20
-                        and abs(float(np.median(fg_in[:-1])) - p1) <= 0.25
-                    ):
-                        is_flat_step = True
-                if not is_flat_step:
-                    fg = ac_track[s1 : min(n, e1 + 3)]
-                    fg = fg[np.isfinite(fg)]
-                    if len(fg) >= 5 and float(np.median(fg[-3:]) - np.median(fg[:3])) >= 0.85:
-                        is_monotonic_attack_scoop = True
-            if some_scoop or is_monotonic_attack_scoop:
+                fg = ac_track[s1 : min(n, e1 + 3)]
+                fg = fg[np.isfinite(fg)]
+                if len(fg) >= 5 and float(np.median(fg[-3:]) - np.median(fg[:3])) >= 0.85:
+                    is_monotonic_attack_scoop = True
+            if is_monotonic_attack_scoop:
                 plateaus[k + 1][0] = s1
                 plateaus[k + 1][3] = on1
                 plateaus.pop(k)
@@ -1228,8 +1085,6 @@ def _decode_low_register_run(
     midi_min: int,
     midi_max: int,
     max_idx: int,
-    some_midi: np.ndarray | None = None,
-    some_conf: np.ndarray | None = None,
     align_v4_octaves: bool = False,
 ) -> None:
     """Decode a low/mid-low phrase run from continuous F0 via Viterbi HMM."""
@@ -1240,22 +1095,13 @@ def _decode_low_register_run(
         i = s + k
         pk = np.isfinite(pesto[i]) and midi_min <= pesto[i] < 55.5 and pesto_conf[i] >= 0.35
         yk = np.isfinite(yin[i]) and midi_min <= yin[i] < 55.5 and yin_conf[i] >= 0.65
-        some_low = (
-            some_midi is not None
-            and some_conf is not None
-            and i < len(some_midi)
-            and np.isfinite(some_midi[i])
-            and some_conf[i] >= 0.60
-            and pk
-            and (float(pesto[i]) - float(some_midi[i])) >= 8.5
-        )
         if pk and yk and abs(pesto[i] - yin[i]) <= 2.0:
             track[k] = 0.55 * pesto[i] + 0.45 * yin[i] - tuning_curve[i]
             conf_track[k] = min(1.0, 0.55 * pesto_conf[i] + 0.45 * yin_conf[i] + 0.10)
-        elif pk and yk and ((9.5 <= (pesto[i] - yin[i]) <= 14.5) or (17.5 <= (pesto[i] - yin[i]) <= 21.0)) and pesto_conf[i] >= 0.75 and not some_low:
+        elif pk and yk and ((9.5 <= (pesto[i] - yin[i]) <= 14.5) or (17.5 <= (pesto[i] - yin[i]) <= 21.0)) and pesto_conf[i] >= 0.75:
             track[k] = pesto[i] - tuning_curve[i]
             conf_track[k] = 0.75 * pesto_conf[i]
-        elif yk and (not pk or yin_conf[i] >= 0.82 or some_low):
+        elif yk and (not pk or yin_conf[i] >= 0.82):
             track[k] = yin[i] - tuning_curve[i]
             conf_track[k] = 0.75 * yin_conf[i]
         elif pk:
@@ -1288,96 +1134,6 @@ def _decode_low_register_run(
         detected[s + a : s + b][active] = True
 
 
-def fuse_acoustic_estimators(
-    yin_midi: np.ndarray,
-    yin_conf: np.ndarray,
-    pesto_midi: np.ndarray,
-    pesto_conf: np.ndarray,
-    rmvpe_midi: np.ndarray | None = None,
-    rmvpe_conf: np.ndarray | None = None,
-    some_midi: np.ndarray | None = None,
-    some_conf: np.ndarray | None = None,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Use RMVPE and SOME as outlier referees while preserving agreed PESTO+YIN estimates."""
-    y = np.asarray(yin_midi, dtype=np.float32)
-    y_conf = np.asarray(yin_conf, dtype=np.float32)
-    p = np.asarray(pesto_midi, dtype=np.float32)
-    p_conf = np.asarray(pesto_conf, dtype=np.float32)
-
-    p_ok = np.isfinite(p) & (p_conf >= 0.35)
-    y_ok = np.isfinite(y) & (y_conf >= 0.60)
-
-    if rmvpe_midi is None and some_midi is None:
-        fused_m = np.where(np.isfinite(p), p, y).astype(np.float32)
-        fused_c = np.where(np.isfinite(p), p_conf, y_conf).astype(np.float32)
-        both = p_ok & y_ok & (np.abs(p - y) <= 1.5)
-        fused_m[both] = 0.55 * p[both] + 0.45 * y[both]
-        fused_c[both] = 0.55 * p_conf[both] + 0.45 * y_conf[both]
-        return fused_m, fused_c
-
-    fused_m = p.copy()
-    fused_c = p_conf.copy()
-    fixed = np.zeros(len(p), dtype=bool)
-
-    r_ok = np.zeros(len(p), dtype=bool)
-    r = np.full_like(p, np.nan)
-    r_conf = np.zeros_like(p_conf)
-    if rmvpe_midi is not None and rmvpe_conf is not None:
-        r = np.asarray(rmvpe_midi, dtype=np.float32)
-        r_conf = np.asarray(rmvpe_conf, dtype=np.float32)
-        r_ok = np.isfinite(r) & (r_conf >= 0.45)
-        ps_octave_above = np.zeros(len(p), dtype=bool)
-        if some_midi is not None and some_conf is not None:
-            s_tmp = np.asarray(some_midi, dtype=np.float32)
-            sc_tmp = np.asarray(some_conf, dtype=np.float32)
-            ps_octave_above = (
-                p_ok
-                & (p_conf >= 0.85)
-                & np.isfinite(s_tmp)
-                & (sc_tmp >= 0.30)
-                & (np.abs(s_tmp - p) <= 1.2)
-                & ((p - r) >= 9.5)
-                & ((p - r) <= 14.5)
-            )
-        # Replace PESTO when PESTO disagrees with YIN (or drops/lowers confidence) while RMVPE & YIN agree,
-        # unless PESTO+SOME jointly support the octave above a subharmonic RMVPE/YIN dip.
-        ry_fix = (
-            ((~p_ok) | (p_conf < 0.70) | (np.abs(p - y) > 1.5))
-            & (~ps_octave_above)
-            & r_ok
-            & y_ok
-            & (np.abs(r - y) <= 1.0)
-        )
-        fused_m[ry_fix] = 0.55 * r[ry_fix] + 0.45 * y[ry_fix]
-        fused_c[ry_fix] = np.maximum(
-            p_conf[ry_fix],
-            np.minimum(0.88, 0.5 * (r_conf[ry_fix] + y_conf[ry_fix])),
-        )
-        fixed |= ry_fix
-
-    if some_midi is not None and some_conf is not None:
-        s = np.asarray(some_midi, dtype=np.float32)
-        s_conf = np.asarray(some_conf, dtype=np.float32)
-        s_ok = np.isfinite(s) & (s_conf >= 0.45)
-        need_p_fix = (~fixed) & ((~p_ok) | (p_conf < 0.70) | (np.abs(fused_m - y) > 1.5))
-        sy_fix = need_p_fix & s_ok & y_ok & (np.abs(s - y) <= 1.0)
-        fused_m[sy_fix] = 0.60 * y[sy_fix] + 0.40 * s[sy_fix]
-        fused_c[sy_fix] = np.maximum(
-            p_conf[sy_fix],
-            np.minimum(0.86, 0.5 * (s_conf[sy_fix] + y_conf[sy_fix])),
-        )
-        fixed |= sy_fix
-        if rmvpe_midi is not None and rmvpe_conf is not None:
-            sr_fix = (~fixed) & (~p_ok) & s_ok & r_ok & (np.abs(s - r) <= 1.0)
-            fused_m[sr_fix] = 0.60 * r[sr_fix] + 0.40 * s[sr_fix]
-            fused_c[sr_fix] = np.maximum(
-                p_conf[sr_fix],
-                np.minimum(0.84, 0.5 * (s_conf[sr_fix] + r_conf[sr_fix])),
-            )
-
-    return fused_m.astype(np.float32), fused_c.astype(np.float32)
-
-
 def refine_hybrid_acoustic(
     pitch: np.ndarray,
     voiced: np.ndarray,
@@ -1391,20 +1147,11 @@ def refine_hybrid_acoustic(
     midi_min: int,
     midi_max: int,
     *,
-    rmvpe_midi: np.ndarray | None = None,
-    rmvpe_confidence: np.ndarray | None = None,
-    salience_flux: np.ndarray | None = None,
-    some_midi: np.ndarray | None = None,
-    some_confidence: np.ndarray | None = None,
-    some_bounds: np.ndarray | None = None,
-    consensus_voicing_rescue: bool = False,
     anchor_measured_pitch: bool = False,
-    forced_onsets: np.ndarray | None = None,
-    suppress_unvoiced_hallucinations: bool = False,
     melodic_scale_calibration: bool = False,
     melodic_interval_refinement: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Combine neural pitch/voicing with SOME+RMVPE+PESTO+YIN consensus and Viterbi decoding."""
+    """Combine neural pitch/voicing with PESTO+YIN consensus and Viterbi decoding."""
     result = np.asarray(pitch, dtype=int).copy()
     detected = np.asarray(voiced, dtype=bool).copy()
     prob = np.asarray(probability, dtype=np.float32)
@@ -1418,66 +1165,6 @@ def refine_hybrid_acoustic(
     n = len(result)
     if n == 0:
         return result, detected
-
-    if (rmvpe_midi is not None and rmvpe_confidence is not None) or (
-        some_midi is not None and some_confidence is not None
-    ):
-        r_arr = (
-            np.asarray(rmvpe_midi, dtype=np.float32)
-            if rmvpe_midi is not None
-            else None
-        )
-        r_conf_arr = (
-            np.asarray(rmvpe_confidence, dtype=np.float32)
-            if rmvpe_confidence is not None
-            else None
-        )
-        s_arr = (
-            np.asarray(some_midi, dtype=np.float32)
-            if some_midi is not None
-            else None
-        )
-        s_conf_arr = (
-            np.asarray(some_confidence, dtype=np.float32)
-            if some_confidence is not None
-            else None
-        )
-        orig_pesto = pesto.copy()
-        orig_pesto_conf = pesto_conf.copy()
-        fused_p, fused_pc = fuse_acoustic_estimators(
-            yin, yin_conf, orig_pesto, orig_pesto_conf, r_arr, r_conf_arr, s_arr, s_conf_arr
-        )
-        apply_p = detected | (np.isfinite(orig_pesto) & (orig_pesto_conf >= 0.45))
-        pesto = np.where(apply_p, fused_p, orig_pesto).astype(np.float32)
-        pesto_conf = np.where(apply_p, fused_pc, orig_pesto_conf).astype(np.float32)
-        if r_arr is not None and r_conf_arr is not None:
-            mid_rp = 0.5 * (r_arr + orig_pesto)
-            rp_rescue = (
-                detected
-                & np.isfinite(r_arr)
-                & np.isfinite(orig_pesto)
-                & (r_conf_arr >= 0.72)
-                & (orig_pesto_conf >= 0.72)
-                & (np.abs(r_arr - orig_pesto) <= 0.75)
-                & (mid_rp >= 50.0)
-                & ((~np.isfinite(yin)) | (yin_conf < 0.72) | (np.abs(yin - mid_rp) >= 2.2))
-            )
-            yin[rp_rescue] = mid_rp[rp_rescue]
-            yin_conf[rp_rescue] = np.maximum(yin_conf[rp_rescue], 0.84)
-        if s_arr is not None and s_conf_arr is not None:
-            mid_sp = 0.5 * (s_arr + orig_pesto)
-            sp_rescue = (
-                detected
-                & np.isfinite(s_arr)
-                & np.isfinite(orig_pesto)
-                & (s_conf_arr >= 0.72)
-                & (orig_pesto_conf >= 0.72)
-                & (np.abs(s_arr - orig_pesto) <= 0.75)
-                & (mid_sp >= 50.0)
-                & ((~np.isfinite(yin)) | (yin_conf < 0.72) | (np.abs(yin - mid_sp) >= 2.2))
-            )
-            yin[sp_rescue] = mid_sp[sp_rescue]
-            yin_conf[sp_rescue] = np.maximum(yin_conf[sp_rescue], 0.84)
 
     v4_midi = result.astype(np.float32) + float(midi_min)
     max_idx = int(midi_max - midi_min)
@@ -1515,15 +1202,7 @@ def refine_hybrid_acoustic(
         yin_conf,
         rescue_mask,
         onsets,
-        salience_flux=salience_flux,
     )
-    if some_bounds is not None:
-        # Keep established boundaries used by the pitch decoder. SOME can add
-        # corroborated re-articulations without erasing the existing evidence.
-        aug_onsets = detect_acoustic_rearticulations(
-            rms_arr, pesto_conf, yin_conf, rescue_mask, aug_onsets,
-            salience_flux=salience_flux, some_bounds=some_bounds,
-        )
     splits = np.where(np.diff(idx) > 1)[0] + 1
     runs = np.split(idx, splits)
 
@@ -1623,8 +1302,6 @@ def refine_hybrid_acoustic(
                 midi_min=midi_min,
                 midi_max=midi_max,
                 max_idx=max_idx,
-                some_midi=some_midi if melodic_scale_calibration else None,
-                some_conf=some_confidence if melodic_scale_calibration else None,
                 align_v4_octaves=melodic_interval_refinement,
             )
 
@@ -1653,8 +1330,6 @@ def refine_hybrid_acoustic(
         midi_min=midi_min,
         max_idx=max_idx,
         tuning_offset=tuning_curve,
-        some_midi=some_midi,
-        some_conf=some_confidence,
     )
 
     _calibrate_melodic_plateaus(
@@ -1668,131 +1343,19 @@ def refine_hybrid_acoustic(
         midi_min=midi_min,
         max_idx=max_idx,
         tuning_offset=tuning_curve,
-        some_midi=some_midi,
-        some_conf=some_confidence,
-        some_bounds=some_bounds,
         melodic_scale_calibration=melodic_scale_calibration,
         melodic_interval_refinement=melodic_interval_refinement,
     )
 
-    suppressed_mask = None
-    if suppress_unvoiced_hallucinations:
-        suppressed_mask = _suppress_unvoiced_hallucinations(
-            result,
-            detected,
-            yin_confidence,
-            pesto_confidence,
-            rmvpe_confidence,
-            some_confidence,
-            midi_min,
-            some_midi=some_midi,
-        )
-
-    if consensus_voicing_rescue or anchor_measured_pitch:
+    if anchor_measured_pitch:
         consensus = consensus_pitch_track(
-            yin_midi, yin_confidence, pesto_midi, pesto_confidence,
-            rmvpe_midi, rmvpe_confidence, some_midi, some_confidence, midi_min, midi_max,
+            yin_midi, yin_confidence, pesto_midi, pesto_confidence, midi_min, midi_max,
         )
-        if anchor_measured_pitch:
-            _anchor_plateaus_to_measured_pitch(
-                result, detected, consensus, tuning_curve, midi_min, max_idx
-            )
-        if consensus_voicing_rescue:
-            if rmvpe_midi is not None and some_midi is not None:
-                cons_multi, tracker_counts = _tracker_agreement_counts(
-                    yin_midi, yin_confidence, pesto_midi, pesto_confidence,
-                    rmvpe_midi, rmvpe_confidence, some_midi, some_confidence, midi_min, midi_max,
-                )
-                if melodic_scale_calibration and rmvpe_confidence is not None:
-                    r_c_arr = np.asarray(rmvpe_confidence, dtype=np.float32)
-                    deep_ok = (
-                        np.isfinite(cons_multi)
-                        & (cons_multi < 43.0)
-                        & (yin_confidence >= 0.82)
-                        & (r_c_arr >= 0.58)
-                        & (rms_arr >= 0.012)
-                        & (tracker_counts >= 2)
-                    )
-                    tracker_counts = np.where(deep_ok, np.maximum(tracker_counts, 3), tracker_counts)
-                if suppressed_mask is not None and suppressed_mask.any():
-                    cons_multi = np.where(suppressed_mask, np.nan, cons_multi)
-                _rescue_consensus_voicing(
-                    result, detected, rms_arr, tuning_curve, cons_multi, midi_min, max_idx,
-                    forced_onsets=forced_onsets,
-                    tracker_counts=tracker_counts,
-                    some_conf=some_confidence,
-                )
-            else:
-                if suppressed_mask is not None and suppressed_mask.any():
-                    consensus = np.where(suppressed_mask, np.nan, consensus)
-                _rescue_consensus_voicing(
-                    result, detected, rms_arr, tuning_curve, consensus, midi_min, max_idx,
-                    forced_onsets=forced_onsets,
-                )
+        _anchor_plateaus_to_measured_pitch(
+            result, detected, consensus, tuning_curve, midi_min, max_idx
+        )
 
     return result, detected
-
-
-def _suppress_unvoiced_hallucinations(
-    result: np.ndarray,
-    detected: np.ndarray,
-    yin_confidence: np.ndarray,
-    pesto_confidence: np.ndarray,
-    rmvpe_confidence: np.ndarray | None,
-    some_confidence: np.ndarray | None,
-    midi_min: int,
-    some_midi: np.ndarray | None = None,
-) -> np.ndarray:
-    """Clear voiced runs that lack acoustic support or represent isolated squeaks/vocal-fry drops."""
-    suppressed = np.zeros(len(result), dtype=bool)
-    if rmvpe_confidence is None or some_confidence is None:
-        return suppressed
-    det_idx = np.flatnonzero(detected)
-    if len(det_idx) == 0:
-        return suppressed
-    y_c = np.asarray(yin_confidence, dtype=np.float32)
-    p_c = np.asarray(pesto_confidence, dtype=np.float32)
-    r_c = np.asarray(rmvpe_confidence, dtype=np.float32)
-    s_c = np.asarray(some_confidence, dtype=np.float32)
-    s_m = np.asarray(some_midi, dtype=np.float32) if some_midi is not None else None
-    clip_med = float(np.median(result[det_idx] + midi_min))
-    for run in np.split(det_idx, np.flatnonzero(np.diff(det_idx) > 1) + 1):
-        s, e = int(run[0]), int(run[-1]) + 1
-        if (
-            float(np.max(r_c[s:e])) < 0.30
-            and float(np.max(s_c[s:e])) < 0.30
-            and float(np.max(y_c[s:e])) < 0.60
-            and float(np.max(p_c[s:e])) < 0.45
-        ):
-            detected[s:e] = False
-            suppressed[s:e] = True
-            continue
-        run_med = float(np.median(result[s:e] + midi_min))
-        if (
-            (e - s) <= 30
-            and (run_med - clip_med) >= 20.0
-            and float(np.median(r_c[s:e])) < 0.25
-            and float(np.median(s_c[s:e])) < 0.50
-        ):
-            detected[s:e] = False
-            suppressed[s:e] = True
-            continue
-        if (
-            (e - s) <= 16
-            and (clip_med - run_med) >= 9.5
-            and float(np.median(r_c[s:e])) < 0.42
-            and float(np.median(s_c[s:e])) < 0.45
-        ):
-            fin_s = (
-                s_m[s:e][np.isfinite(s_m[s:e])]
-                if s_m is not None and len(s_m) == len(result)
-                else np.empty(0, dtype=np.float32)
-            )
-            if len(fin_s) == 0 or float(np.median(fin_s)) >= run_med + 9.5:
-                detected[s:e] = False
-                suppressed[s:e] = True
-                continue
-    return suppressed
 
 
 def _filter_usable_tracks(
@@ -1833,162 +1396,6 @@ def _consensus_pitch_track(
         if gaps[j] <= 1.0:
             consensus[i] = 0.5 * (values[j] + values[j + 1])
     return consensus
-
-
-def _tracker_agreement_counts(
-    yin_midi: np.ndarray,
-    yin_confidence: np.ndarray,
-    pesto_midi: np.ndarray,
-    pesto_confidence: np.ndarray,
-    rmvpe_midi: np.ndarray | None,
-    rmvpe_confidence: np.ndarray | None,
-    some_midi: np.ndarray | None,
-    some_confidence: np.ndarray | None,
-    midi_min: int,
-    midi_max: int,
-    max_spread: float = 0.85,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return per-frame largest agreeing cluster (median MIDI, tracker count)."""
-    n = len(yin_midi)
-    consensus = np.full(n, np.nan, dtype=np.float32)
-    counts = np.zeros(n, dtype=int)
-    filtered = _filter_usable_tracks(
-        [
-            (yin_midi, yin_confidence, 0.78),
-            (rmvpe_midi, rmvpe_confidence, 0.50),
-            (some_midi, some_confidence, 0.60),
-            (pesto_midi, pesto_confidence, 0.45),
-        ],
-        n,
-        float(midi_min),
-        float(midi_max),
-    )
-    if filtered is None:
-        return consensus, counts
-    stack, ok = filtered
-    for i in np.flatnonzero(ok.sum(axis=0) >= 2):
-        vals = np.sort(stack[ok[:, i], i])
-        best_c = 0
-        best_m = np.nan
-        for a in range(len(vals)):
-            for b in range(a + 1, len(vals)):
-                if vals[b] - vals[a] <= max_spread and (b - a + 1) > best_c:
-                    best_c = b - a + 1
-                    best_m = float(np.median(vals[a : b + 1]))
-        if best_c >= 2:
-            counts[i] = best_c
-            consensus[i] = best_m
-    return consensus, counts
-
-
-def _rescue_consensus_voicing(
-    result: np.ndarray,
-    detected: np.ndarray,
-    rms: np.ndarray,
-    tuning_offset: float | np.ndarray,
-    consensus: np.ndarray,
-    midi_min: int,
-    max_idx: int,
-    forced_onsets: np.ndarray | None = None,
-    min_frames: int = 6,
-    min_new_note_frames: int = 12,
-    tracker_counts: np.ndarray | None = None,
-    some_conf: np.ndarray | None = None,
-) -> np.ndarray:
-    """Voice frames the neural model left silent when independent pitch trackers agree.
-
-    The v4 voicing head and PESTO both lose confidence on quiet, low hummed notes
-    (typically phrase endings), while YIN, RMVPE and SOME still report the same pitch.
-    When ``tracker_counts`` is provided, short (2..5 frame) neighbour extensions require
-    3-tracker agreement and higher energy, while standalone notes require strong multi-tracker
-    support so breath noise does not leak into transcriptions.
-    """
-    n = len(result)
-    rescued = np.zeros(n, dtype=bool)
-    rms_arr = np.asarray(rms, dtype=np.float32)
-    loud = rms_arr[rms_arr >= 0.004]
-    if n < 2 or len(loud) < min_frames:
-        return rescued
-    use_multi = tracker_counts is not None
-    if not use_multi and n < min_frames:
-        return rescued
-    floor = (
-        max(0.005, 0.12 * float(np.percentile(loud, 90)))
-        if use_multi
-        else max(0.004, 0.08 * float(np.percentile(loud, 90)))
-    )
-    idx = np.flatnonzero(np.isfinite(consensus) & (~detected) & (rms_arr >= floor))
-    if len(idx) == 0:
-        return rescued
-    offset = np.broadcast_to(np.asarray(tuning_offset, dtype=np.float32), (n,))
-    was_detected = detected.copy()
-    sc_arr = np.asarray(some_conf, dtype=np.float32) if some_conf is not None else None
-    for run in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):
-        s, e = int(run[0]), int(run[-1]) + 1
-        rlen = e - s
-        adj_prev = s > 0 and was_detected[s - 1]
-        adj_next = e < n and was_detected[e]
-        if rlen < min_frames:
-            if not (
-                use_multi
-                and rlen >= 2
-                and (adj_prev or adj_next)
-                and float(np.mean(tracker_counts[s:e])) >= 3.0
-                and float(np.median(rms_arr[s:e])) >= 1.5 * floor
-            ):
-                continue
-        contour = _median_smooth_nearest(consensus[s:e] - offset[s:e], size=3)
-        if float(np.max(contour) - np.min(contour)) > (6.0 if use_multi else 7.0):
-            continue
-        snapped = quantize_low_register_plateaus(
-            contour, np.zeros(rlen, dtype=bool), step_thresh=0.85, min_hold=4
-        )
-        bounds = np.r_[0, np.flatnonzero(np.diff(snapped) != 0) + 1, rlen]
-        # Continue a neighbouring note rather than inventing a semitone step from its tail.
-        if adj_prev:
-            prev_pitch = int(result[s - 1] + midi_min)
-            if abs(float(np.median(contour[bounds[0] : bounds[1]])) - prev_pitch) <= 0.75:
-                snapped[bounds[0] : bounds[1]] = prev_pitch
-        if adj_next:
-            next_pitch = int(result[e] + midi_min)
-            if abs(float(np.median(contour[bounds[-2] : bounds[-1]])) - next_pitch) <= 0.75:
-                snapped[bounds[-2] : bounds[-1]] = next_pitch
-        keep = np.ones(rlen, dtype=bool)
-        for b_idx in range(len(bounds) - 1):
-            a, b = int(bounds[b_idx]), int(bounds[b_idx + 1])
-            joins_prev = a == 0 and adj_prev and int(snapped[a]) == int(result[s - 1] + midi_min)
-            joins_next = b == rlen and adj_next and int(snapped[a]) == int(result[e] + midi_min)
-            if joins_prev or joins_next:
-                continue
-            med_p = float(np.median(consensus[s + a : s + b]))
-            sub_cnt = float(np.mean(tracker_counts[s + a : s + b])) if use_multi else 0.0
-            eff_min_new = (
-                8
-                if use_multi and med_p < 43.0 and sub_cnt >= 2.9 and float(np.median(rms_arr[s + a : s + b])) >= 0.015
-                else min_new_note_frames
-            )
-            if b - a < eff_min_new:
-                keep[a:b] = False
-                continue
-            if use_multi:
-                sub_sc = float(np.median(sc_arr[s + a : s + b])) if sc_arr is not None else 0.0
-                if not (sub_cnt >= 2.8 or (med_p < 56.5 and sub_sc >= 0.80 and sub_cnt >= 2.0)):
-                    keep[a:b] = False
-        if not keep.any():
-            continue
-        result[s:e][keep] = np.clip(snapped[keep] - midi_min, 0, max_idx)
-        detected[s:e][keep] = True
-        rescued[s:e][keep] = True
-        if (
-            keep.all()
-            and forced_onsets is not None
-            and adj_prev
-            and adj_next
-        ):
-            # This gap used to separate two notes, so it still does.
-            dip = s + int(np.argmin(rms_arr[s:e]))
-            forced_onsets[min(dip + 1, e)] = True
-    return rescued
 
 
 def _anchor_plateaus_to_measured_pitch(
@@ -2055,19 +1462,13 @@ def consensus_pitch_track(
     yin_confidence: np.ndarray,
     pesto_midi: np.ndarray,
     pesto_confidence: np.ndarray,
-    rmvpe_midi: np.ndarray | None,
-    rmvpe_confidence: np.ndarray | None,
-    some_midi: np.ndarray | None,
-    some_confidence: np.ndarray | None,
     midi_min: int,
     midi_max: int,
 ) -> np.ndarray:
-    """Measured pitch per frame where two of YIN/RMVPE/SOME/PESTO agree (NaN elsewhere)."""
+    """Measured pitch per frame where YIN and PESTO agree (NaN elsewhere)."""
     return _consensus_pitch_track(
         [
             (np.asarray(yin_midi, dtype=np.float32), np.asarray(yin_confidence, dtype=np.float32), 0.78),
-            (rmvpe_midi, rmvpe_confidence, 0.50),
-            (some_midi, some_confidence, 0.60),
             (np.asarray(pesto_midi, dtype=np.float32), np.asarray(pesto_confidence, dtype=np.float32), 0.45),
         ],
         len(yin_midi),
@@ -2139,15 +1540,12 @@ def detect_cue_agreement_rearticulations(
     onsets: np.ndarray,
     rms: np.ndarray,
     onset_probability: np.ndarray,
-    some_bounds: np.ndarray | None = None,
     *,
     voicing_probability: np.ndarray | None = None,
-    salience_flux: np.ndarray | None = None,
     acoustic_midi: np.ndarray | None = None,
     causal_rearticulation: bool = False,
     min_cues: int = 3,
     onset_probability_floor: float = 0.35,
-    bound_floor: float = 0.28,
     dip_ratio: float = 0.80,
     radius: int = 4,
     spacing: int = 7,
@@ -2160,9 +1558,8 @@ def detect_cue_agreement_rearticulations(
     also fires inside held notes. A boundary is added only where ``min_cues`` different
     cues fall within ``radius`` frames of each other and the pitch is the same on both
     sides (a pitch change already splits the note). The cues are: a local peak of the
-    model onset probability, a local peak of the SOME boundary track, an energy dip
-    against the surrounding ~120 ms, a neural voicing-probability syllable dip, and a 2-5
-    frame voicing gap. Existing onsets are kept.
+    model onset probability, an energy dip against the surrounding ~120 ms, a neural
+    voicing-probability syllable dip, and a 2-5 frame voicing gap. Existing onsets are kept.
     """
     orig_onsets = np.asarray(onsets, dtype=bool)
     out = orig_onsets.copy()
@@ -2172,11 +1569,6 @@ def detect_cue_agreement_rearticulations(
     n = len(out)
     if n < 24 or len(prob) != n:
         return out
-    bounds = (
-        np.asarray(some_bounds, dtype=np.float64)
-        if some_bounds is not None and len(some_bounds) == n
-        else None
-    )
     vprob = (
         np.asarray(voicing_probability, dtype=np.float64)
         if voicing_probability is not None and len(voicing_probability) == n
@@ -2186,13 +1578,6 @@ def detect_cue_agreement_rearticulations(
     for t in range(2, n - 2):
         if prob[t] >= onset_probability_floor and prob[t] >= prob[t - 1] and prob[t] > prob[t + 1]:
             cues.setdefault(t, set()).add("onset")
-        if (
-            bounds is not None
-            and bounds[t] >= bound_floor
-            and bounds[t] >= bounds[t - 1]
-            and bounds[t] > bounds[t + 1]
-        ):
-            cues.setdefault(t, set()).add("bound")
         if 10 <= t < n - 11 and rms_arr[t] <= float(np.min(rms_arr[t - 2 : t + 3])) + 1e-9:
             pre_peak = float(np.max(rms_arr[t - 10 : t]))
             post_peak = float(np.max(rms_arr[t + 1 : t + 11]))
@@ -2297,921 +1682,7 @@ def detect_cue_agreement_rearticulations(
                     and (float(np.median(post_f)) - float(np.median(pre_f))) >= 0.95
                 ):
                     out[idx_a] = False
-
-        if n >= 28 and bounds is not None:
-            flux_arr = (
-                np.asarray(salience_flux, dtype=np.float64)
-                if salience_flux is not None and len(salience_flux) == n
-                else None
-            )
-            for t in range(12, n - 9):
-                if not (
-                    bool(np.all(voiced_arr[t - 8 : t + 6]))
-                    and bool(np.all(pitch[t - 8 : t + 6] == pitch[t]))
-                ):
-                    continue
-                pre_ac = ac_arr[t - 8 : t]
-                post_ac = ac_arr[t : t + 6]
-                pre_ac = pre_ac[np.isfinite(pre_ac)]
-                post_ac = post_ac[np.isfinite(post_ac)]
-                if (
-                    len(pre_ac) < 4
-                    or len(post_ac) < 4
-                    or abs(float(np.median(post_ac)) - float(np.median(pre_ac))) > 0.55
-                ):
-                    continue
-                if flux_arr is not None:
-                    b_pk = float(np.max(bounds[t - 1 : t + 2]))
-                    o_pk = float(np.max(prob[t - 1 : t + 2]))
-                    fl_med = float(np.median(flux_arr[max(0, t - 12) : min(n, t + 13)]))
-                    fl_pk = float(np.max(flux_arr[t - 3 : t + 2]))
-                    dip_m = float(np.min(rms_arr[t - 4 : t + 1]))
-                    pre_p = float(np.max(rms_arr[t - 9 : t - 2]))
-                    post_p = float(np.max(rms_arr[t + 1 : t + 8]))
-                    if (
-                        b_pk >= 0.35
-                        and o_pk >= 0.40
-                        and fl_pk >= max(1.10, 3.2 * fl_med)
-                        and min(pre_p, post_p) >= 0.02
-                        and dip_m <= 0.85 * min(pre_p, post_p)
-                        and not np.any(out[max(0, t - spacing + 1) : min(n, t + spacing)])
-                    ):
-                        out[t] = True
-                        continue
-                if vprob is not None:
-                    b_pk2 = float(np.max(bounds[t - 1 : t + 2]))
-                    o_pk2 = float(np.max(prob[t - 1 : t + 2]))
-                    vp_min = float(np.min(vprob[t - 6 : t]))
-                    vp_pre = float(np.max(vprob[max(0, t - 12) : t - 4]))
-                    vp_post = float(np.max(vprob[t : t + 7]))
-                    dip_m2 = float(np.min(rms_arr[t - 6 : t + 1]))
-                    pre_p2 = float(np.max(rms_arr[max(0, t - 12) : t - 3]))
-                    post_p2 = float(np.max(rms_arr[t + 1 : t + 8]))
-                    if (
-                        b_pk2 >= 0.33
-                        and o_pk2 >= 0.38
-                        and min(vp_pre, vp_post) >= 0.82
-                        and vp_min <= 0.52 * min(vp_pre, vp_post)
-                        and min(pre_p2, post_p2) >= 0.015
-                        and dip_m2 <= 0.88 * min(pre_p2, post_p2)
-                        and not np.any(out[max(0, t - spacing + 1) : min(n, t + spacing)])
-                    ):
-                        out[t] = True
     return out
-
-
-def _infer_note_diatonic_scale(
-    notes: Sequence[tuple[int, float, float]],
-) -> tuple[Any, float]:
-    """Infer the phrase's most likely diatonic pitch-class scale and coverage confidence."""
-    valid = [(int(p), float(e - s)) for p, s, e in notes if (e - s) >= 0.08]
-    tot_d = sum(d for _, d in valid)
-    if tot_d < 0.50 or len(valid) < 4:
-        return None, 0.0
-    pc_dur = [0.0] * 12
-    for p, d in valid:
-        pc_dur[p % 12] += d
-    dom_pc = int(np.argmax(pc_dur))
-    cad = [p for p, d in valid if d >= 0.12] or [p for p, _ in valid]
-    final_pc = cad[-1] % 12
-    best_sc: Any = None
-    best_score = -1.0
-    for root, sc in enumerate(_DIATONIC_SCALES):
-        score = sum(d for p, d in valid if (p % 12) in sc)
-        if final_pc in (root, (root + 9) % 12):
-            score += tot_d * 0.05
-        if dom_pc in (root, (root + 7) % 12, (root + 9) % 12):
-            score += tot_d * 0.03
-        if score > best_score:
-            best_score = score
-            best_sc = sc
-    conf = sum(d for p, d in valid if (p % 12) in best_sc) / max(1e-6, tot_d)
-    return best_sc, conf
-
-
-def _masked_track_median(
-    values: np.ndarray,
-    conf: np.ndarray,
-    sl: slice,
-    min_conf: float,
-) -> float | None:
-    """Return the median of finite values inside `sl` meeting `min_conf`, or None."""
-    sub_v = values[sl]
-    sub_c = conf[sl]
-    mask = np.isfinite(sub_v) & np.isfinite(sub_c) & (sub_c >= min_conf)
-    if not np.any(mask):
-        return None
-    return float(np.median(sub_v[mask]))
-
-
-def calibrate_note_pitches_and_scoops(
-    notes: Sequence[tuple[int, float, float]],
-    onset_probability: np.ndarray,
-    yin_midi: np.ndarray,
-    yin_confidence: np.ndarray,
-    pesto_midi: np.ndarray,
-    pesto_confidence: np.ndarray,
-    tuning_offset: float | np.ndarray,
-    v4_midi: np.ndarray,
-    hop_seconds: float,
-    *,
-    rmvpe_midi: np.ndarray | None = None,
-    rmvpe_confidence: np.ndarray | None = None,
-    some_midi: np.ndarray | None = None,
-    some_confidence: np.ndarray | None = None,
-    some_bounds: np.ndarray | None = None,
-    merge_unarticulated_same: bool = True,
-    rms: np.ndarray | None = None,
-) -> list[tuple[int, float, float]]:
-    """Refine quantized notes at the note level using multi-tracker consensus and scoop folding."""
-    if not notes or hop_seconds <= 0.0:
-        return [(int(p), float(s), float(e)) for p, s, e in notes]
-    n_f = len(yin_midi)
-    if n_f == 0:
-        return [(int(p), float(s), float(e)) for p, s, e in notes]
-
-    ns: list[list[Any]] = [[int(p), float(s), float(e)] for p, s, e in notes]
-    orig_pitches = [int(p) for p, _, _ in notes]
-    best_sc, sc_conf = _infer_note_diatonic_scale(notes)
-
-    onset_p = np.asarray(onset_probability, dtype=np.float32)
-    yin_m = np.asarray(yin_midi, dtype=np.float32)
-    yin_c = np.asarray(yin_confidence, dtype=np.float32)
-    pesto_m = np.asarray(pesto_midi, dtype=np.float32)
-    pesto_c = np.asarray(pesto_confidence, dtype=np.float32)
-    v4_arr = np.asarray(v4_midi, dtype=np.float32)
-    r_m = np.asarray(rmvpe_midi, dtype=np.float32) if rmvpe_midi is not None and len(rmvpe_midi) == n_f else None
-    r_c = (
-        np.asarray(rmvpe_confidence, dtype=np.float32)
-        if rmvpe_confidence is not None and len(rmvpe_confidence) == n_f
-        else None
-    )
-    s_m = np.asarray(some_midi, dtype=np.float32) if some_midi is not None and len(some_midi) == n_f else None
-    s_c = (
-        np.asarray(some_confidence, dtype=np.float32)
-        if some_confidence is not None and len(some_confidence) == n_f
-        else None
-    )
-    s_b = np.asarray(some_bounds, dtype=np.float32) if some_bounds is not None and len(some_bounds) == n_f else None
-    rms_arr = np.asarray(rms, dtype=np.float32) if rms is not None and len(rms) == n_f else None
-    tc_arr = np.broadcast_to(np.asarray(tuning_offset, dtype=np.float32), (n_f,))
-
-    # 1) Fold short post-rest upward/downward approach scoops or brief monotonic chromatic glide ticks.
-    if len(ns) >= 3 and s_m is not None and s_c is not None and s_b is not None:
-        k = 1
-        while k < len(ns) - 1:
-            p_prev = ns[k - 1][0]
-            p1, s1, e1 = ns[k]
-            p2, s2, e2 = ns[k + 1]
-            fa1 = max(0, int(round(s1 / hop_seconds)))
-            fa2 = max(0, int(round(s2 / hop_seconds)))
-            fb2 = min(n_f, int(round(e2 / hop_seconds)))
-            win_sb = s_b[max(0, fa2 - 2) : min(n_f, fa2 + 2)]
-            win_op = onset_p[max(0, fa2 - 1) : min(n_f, fa2 + 2)]
-            if (
-                abs(s2 - e1) <= 0.020
-                and (e1 - s1) <= 0.175
-                and (e2 - s2) >= 0.110
-                and (p1 - p_prev) >= 5
-                and 1 <= (p2 - p1) <= 3
-                and win_sb.size > 0
-                and float(np.max(win_sb)) < 0.18
-                and win_op.size > 0
-                and float(np.max(win_op)) < 0.30
-            ):
-                sm_both = s_m[fa1:fb2]
-                sc_both = s_c[fa1:fb2]
-                ok_s = np.isfinite(sm_both) & (sc_both >= 0.75)
-                if (
-                    int(np.sum(ok_s)) >= 0.75 * max(1, fb2 - fa1)
-                    and abs(float(np.median(sm_both[ok_s])) - p2) <= 0.42
-                ):
-                    ns[k + 1][1] = s1
-                    ns.pop(k)
-                    orig_pitches.pop(k)
-                    continue
-            if (
-                abs(s1 - ns[k - 1][2]) <= 0.015
-                and abs(s2 - e1) <= 0.015
-                and (e1 - s1) <= 0.092
-                and (ns[k - 1][2] - ns[k - 1][1]) >= 0.130
-                and (e2 - s2) >= 0.130
-                and ((p_prev < p1 < p2) or (p_prev > p1 > p2))
-                and abs(p2 - p_prev) <= 3
-            ):
-                w1_op = onset_p[max(0, fa1 - 1) : min(n_f, fa1 + 2)]
-                w1_sb = s_b[max(0, fa1 - 1) : min(n_f, fa1 + 2)]
-                if (
-                    (w1_op.size == 0 or float(np.max(w1_op)) < 0.32)
-                    and (win_op.size == 0 or float(np.max(win_op)) < 0.32)
-                    and (w1_sb.size == 0 or float(np.max(w1_sb)) < 0.22)
-                    and (win_sb.size == 0 or float(np.max(win_sb)) < 0.22)
-                ):
-                    ns[k - 1][2] = e1
-                    ns.pop(k)
-                    orig_pitches.pop(k)
-                    continue
-            k += 1
-
-    def breaks_scale(old_p: int, new_p: int) -> bool:
-        return (
-            best_sc is not None
-            and sc_conf >= 0.93
-            and (old_p % 12) in best_sc
-            and (new_p % 12) not in best_sc
-        )
-
-    # 2) Note-level multi-tracker & neural-SOME consensus pitch calibration.
-    for idx_n in range(len(ns)):
-        p, s, e = ns[idx_n]
-        fa = max(0, int(round(s / hop_seconds)))
-        fb = min(n_f, max(fa + 1, int(round(e / hop_seconds))))
-        trim = min(3, (fb - fa) // 4)
-        sl = slice(fa + trim, fb - trim) if (fb - fa) >= 6 else slice(fa, fb)
-        tc_med = float(np.median(tc_arr[sl]))
-
-        raw_est: list[float] = []
-        cal_est: list[float] = []
-        phys_raw: list[float] = []
-        phys_cal: list[float] = []
-        yv = _masked_track_median(yin_m, yin_c, sl, 0.80)
-        if yv is not None:
-            raw_est.append(yv)
-            cal_est.append(yv - tc_med)
-            phys_raw.append(yv)
-            phys_cal.append(yv - tc_med)
-        pv = _masked_track_median(pesto_m, pesto_c, sl, 0.65)
-        if pv is not None:
-            raw_est.append(pv)
-            cal_est.append(pv - tc_med)
-            phys_raw.append(pv)
-            phys_cal.append(pv - tc_med)
-        if r_m is not None and r_c is not None:
-            rv = _masked_track_median(r_m, r_c, sl, 0.60)
-            if rv is not None:
-                raw_est.append(rv)
-                cal_est.append(rv - tc_med)
-                phys_raw.append(rv)
-                phys_cal.append(rv - tc_med)
-        sm_raw: float | None = None
-        if s_m is not None and s_c is not None:
-            sm_raw = _masked_track_median(s_m, s_c, sl, 0.72)
-            if sm_raw is not None:
-                raw_est.append(sm_raw)
-                cal_est.append(sm_raw - 0.5 * tc_med)
-        v4_med = float(np.median(v4_arr[sl]))
-
-        # P1: Consensus error across >= 3 agreeing trackers (fixes both stale merges and 3..14 st key/octave misses).
-        if len(cal_est) >= 3 and (max(raw_est) - min(raw_est)) <= 0.45:
-            med_c = float(np.median(cal_est))
-            med_r = float(np.median(raw_est))
-            cand = int(round(med_c))
-            if (
-                cand == int(round(med_r))
-                and 0.85 <= abs(med_c - p) <= 14.5
-                and abs(med_c - cand) <= 0.35
-                and (not breaks_scale(p, cand) or abs(med_c - p) >= 1.15)
-            ):
-                ns[idx_n][0] = cand
-                continue
-
-        # P2: Undo false +/-1 overwrite when near-A440 v4 (in same octave) and SOME both agree on cand,
-        # unless physical F0 trackers tightly hold p.
-        phys_holds_p = (
-            len(phys_cal) >= 2
-            and abs(float(np.median(phys_cal)) - p) <= 0.20
-            and abs(float(np.median(phys_raw)) - p) <= 0.22
-        )
-        if sm_raw is not None and abs(tc_med) <= 0.20 and not phys_holds_p:
-            v4_int = int(round(v4_med))
-            if (
-                abs(v4_med - p) <= 1.2
-                and v4_int != p
-                and abs(v4_int - p) == 1
-                and abs(sm_raw - v4_int) <= 0.42
-            ):
-                med_c = float(np.median(cal_est)) if cal_est else v4_med
-                if abs(med_c - v4_int) <= 0.62 and not breaks_scale(p, v4_int):
-                    ns[idx_n][0] = v4_int
-                    continue
-
-        # P3: Out-of-register v4 (|v4 - med_raw| >= 6.0) where all 4 trackers tightly agree on cand_r.
-        if len(raw_est) == 4 and sm_raw is not None and (max(raw_est) - min(raw_est)) <= 0.38:
-            med_r = float(np.median(raw_est))
-            cand_r = int(round(med_r))
-            if (
-                abs(v4_med - med_r) >= 6.0
-                and abs(p - cand_r) == 1
-                and abs(med_r - cand_r) <= 0.28
-                and abs(sm_raw - cand_r) <= 0.30
-                and abs(tc_med) <= 0.18
-                and not breaks_scale(p, cand_r)
-            ):
-                ns[idx_n][0] = cand_r
-                continue
-
-    # 3) Consolidate unarticulated restored same-pitch splits and decaying micro release tails.
-    if merge_unarticulated_same and len(ns) >= 2:
-        k = 0
-        while k < len(ns) - 1:
-            same_p = ns[k][0] == ns[k + 1][0] and abs(ns[k + 1][1] - ns[k][2]) <= 0.015
-            if same_p:
-                fa2 = max(0, int(round(ns[k + 1][1] / hop_seconds)))
-                win_op = onset_p[max(0, fa2 - 1) : min(n_f, fa2 + 2)]
-                op2 = float(np.max(win_op)) if win_op.size > 0 else 0.0
-                if s_b is not None:
-                    win_sb = s_b[max(0, fa2 - 1) : min(n_f, fa2 + 2)]
-                    sb2 = float(np.max(win_sb)) if win_sb.size > 0 else 0.0
-                else:
-                    sb2 = 0.0
-                stairstep_merge = (
-                    orig_pitches[k] != orig_pitches[k + 1]
-                    and abs(ns[k + 1][1] - ns[k][2]) <= 0.005
-                    and op2 < 0.25
-                    and sb2 < 0.18
-                )
-                decay_tail_clone = False
-                if (
-                    not stairstep_merge
-                    and rms_arr is not None
-                    and (ns[k][2] - ns[k][1]) >= 0.16
-                    and (ns[k + 1][2] - ns[k + 1][1]) <= 0.105
-                    and op2 < 0.25
-                    and sb2 < 0.20
-                ):
-                    fa1 = max(0, int(round(ns[k][1] / hop_seconds)))
-                    fb2 = min(n_f, max(fa2 + 1, int(round(ns[k + 1][2] / hop_seconds))))
-                    r1 = float(np.median(rms_arr[fa1 : max(fa1 + 1, fa2)]))
-                    r2 = float(np.median(rms_arr[fa2:fb2]))
-                    if r1 > 0.0 and r2 <= 0.52 * r1:
-                        decay_tail_clone = True
-                if stairstep_merge or decay_tail_clone:
-                    ns[k][2] = ns[k + 1][2]
-                    ns.pop(k + 1)
-                    orig_pitches.pop(k + 1)
-                    continue
-            k += 1
-
-    return [(int(p), float(s), float(e)) for p, s, e in ns]
-
-
-def _fold_post_rest_scoops(
-    notes: Sequence[tuple[int, float, float]],
-    onset_p: np.ndarray,
-    s_m: np.ndarray | None,
-    s_c: np.ndarray | None,
-    s_b: np.ndarray | None,
-    hop_seconds: float,
-    n_f: int,
-) -> list[tuple[int, float, float]]:
-    """Fold short post-rest 1..2 st upward attack scoops when SOME holds the target pitch."""
-    ns = [[int(p), float(s), float(e)] for p, s, e in notes]
-    if len(ns) < 2 or s_m is None or s_c is None or s_b is None:
-        return [(int(p), float(s), float(e)) for p, s, e in ns]
-    k = 0
-    while k < len(ns) - 1:
-        at_rest = (k == 0) or ((ns[k][1] - ns[k - 1][2]) >= 0.08)
-        p1, s1, e1 = ns[k]
-        p2, s2, e2 = ns[k + 1]
-        fa1 = max(0, int(round(s1 / hop_seconds)))
-        fa2 = max(0, int(round(s2 / hop_seconds)))
-        fb2 = min(n_f, int(round(e2 / hop_seconds)))
-        win_sb = s_b[max(0, fa2 - 2) : min(n_f, fa2 + 2)]
-        win_op = onset_p[max(0, fa2 - 1) : min(n_f, fa2 + 2)]
-        if (
-            at_rest
-            and abs(s2 - e1) <= 0.018
-            and (e1 - s1) <= 0.135
-            and (e2 - s2) >= 0.110
-            and 1 <= (p2 - p1) <= 2
-            and fb2 > fa1
-            and win_sb.size > 0
-            and float(np.max(win_sb)) < 0.18
-            and win_op.size > 0
-            and float(np.max(win_op)) < 0.25
-        ):
-            sm_both = s_m[fa1:fb2]
-            sc_both = s_c[fa1:fb2]
-            ok_s = np.isfinite(sm_both) & np.isfinite(sc_both) & (sc_both >= 0.75)
-            if (
-                int(np.sum(ok_s)) >= 0.75 * max(1, fb2 - fa1)
-                and abs(float(np.median(sm_both[ok_s])) - p2) <= 0.42
-            ):
-                ns[k + 1][1] = s1
-                ns.pop(k)
-                continue
-        k += 1
-    return [(int(p), float(s), float(e)) for p, s, e in ns]
-
-
-def _plateau_split_stats(
-    f0: int,
-    f1: int,
-    yin_m: np.ndarray,
-    yin_c: np.ndarray,
-    pesto_m: np.ndarray,
-    pesto_c: np.ndarray,
-    r_m: np.ndarray | None,
-    r_c: np.ndarray | None,
-    s_m: np.ndarray | None,
-    s_c: np.ndarray | None,
-    tc_arr: np.ndarray,
-    *,
-    trim_tail: bool = False,
-) -> tuple[list[float], float, slice]:
-    """Compute calibrated multi-tracker medians and stable interior IQR on `[f0:f1]`."""
-    tr_l = min(3, max(1, (f1 - f0) // 5))
-    tr_r = min(4 if trim_tail else 3, max(1, (f1 - f0) // (3 if trim_tail else 5)))
-    sl = slice(f0 + tr_l, max(f0 + tr_l + 2, f1 - tr_r)) if (f1 - f0) >= 9 else slice(f0, f1)
-    tcm = float(np.median(tc_arr[sl]))
-    ests: list[float] = []
-    for arr, carr, th, w in (
-        (yin_m, yin_c, 0.80, 1.0),
-        (pesto_m, pesto_c, 0.65, 1.0),
-        (r_m, r_c, 0.60, 1.0),
-        (s_m, s_c, 0.72, 0.5),
-    ):
-        if arr is not None and carr is not None:
-            mv = _masked_track_median(arr, carr, sl, th)
-            if mv is not None:
-                ests.append(mv - w * tcm)
-    ref_tr = (
-        r_m[sl][np.isfinite(r_m[sl]) & np.isfinite(r_c[sl]) & (r_c[sl] >= 0.60)]
-        if (r_m is not None and r_c is not None)
-        else np.empty(0, dtype=np.float32)
-    )
-    if len(ref_tr) < 4:
-        ref_tr = pesto_m[sl][np.isfinite(pesto_m[sl]) & np.isfinite(pesto_c[sl]) & (pesto_c[sl] >= 0.65)]
-    iqr = float(np.percentile(ref_tr, 75) - np.percentile(ref_tr, 25)) if len(ref_tr) >= 4 else 9.9
-    return ests, iqr, sl
-
-
-def calibrate_note_rearticulations_and_legato(
-    notes: Sequence[tuple[int, float, float]],
-    voicing_probability: np.ndarray,
-    onset_probability: np.ndarray,
-    rms: np.ndarray,
-    yin_midi: np.ndarray,
-    yin_confidence: np.ndarray,
-    pesto_midi: np.ndarray,
-    pesto_confidence: np.ndarray,
-    tuning_offset: float | np.ndarray,
-    v4_midi: np.ndarray,
-    hop_seconds: float,
-    *,
-    rmvpe_midi: np.ndarray | None = None,
-    rmvpe_confidence: np.ndarray | None = None,
-    some_midi: np.ndarray | None = None,
-    some_confidence: np.ndarray | None = None,
-    some_bounds: np.ndarray | None = None,
-    salience_flux: np.ndarray | None = None,
-) -> list[tuple[int, float, float]]:
-    """Recover SOME-corroborated internal splits, fold post-rest scoops, and bridge crossover legato."""
-    if not notes or hop_seconds <= 0.0:
-        return [(int(p), float(s), float(e)) for p, s, e in notes]
-    n_f = len(yin_midi)
-    rms_arr = np.asarray(rms, dtype=np.float32)
-    if n_f == 0 or len(rms_arr) != n_f:
-        return [(int(p), float(s), float(e)) for p, s, e in notes]
-
-    vprob = np.asarray(voicing_probability, dtype=np.float32)
-    onset_p = np.asarray(onset_probability, dtype=np.float32)
-    yin_m = np.asarray(yin_midi, dtype=np.float32)
-    yin_c = np.asarray(yin_confidence, dtype=np.float32)
-    pesto_m = np.asarray(pesto_midi, dtype=np.float32)
-    pesto_c = np.asarray(pesto_confidence, dtype=np.float32)
-    v4_arr = np.asarray(v4_midi, dtype=np.float32)
-    r_m = np.asarray(rmvpe_midi, dtype=np.float32) if rmvpe_midi is not None and len(rmvpe_midi) == n_f else None
-    r_c = (
-        np.asarray(rmvpe_confidence, dtype=np.float32)
-        if rmvpe_confidence is not None and len(rmvpe_confidence) == n_f
-        else None
-    )
-    s_m = np.asarray(some_midi, dtype=np.float32) if some_midi is not None and len(some_midi) == n_f else None
-    s_c = (
-        np.asarray(some_confidence, dtype=np.float32)
-        if some_confidence is not None and len(some_confidence) == n_f
-        else None
-    )
-    s_b = np.asarray(some_bounds, dtype=np.float32) if some_bounds is not None and len(some_bounds) == n_f else None
-    sf_arr = (
-        np.asarray(salience_flux, dtype=np.float32)
-        if salience_flux is not None and len(salience_flux) == n_f
-        else None
-    )
-    tc_arr = np.broadcast_to(np.asarray(tuning_offset, dtype=np.float32), (n_f,))
-
-    # 1) Fold short post-rest 1..2 st upward attack scoops when SOME already holds target pitch.
-    notes_s1 = _fold_post_rest_scoops(notes, onset_p, s_m, s_c, s_b, hop_seconds, n_f)
-
-    # 2) Recover SOME-corroborated internal splits (3-family interval agreement or same-pitch re-attack).
-    out: list[tuple[int, float, float]] = []
-    if s_m is not None and s_b is not None and s_c is not None:
-        for idx_n, (p, s, e) in enumerate(notes_s1):
-            if (e - s) < 0.22:
-                out.append((p, s, e))
-                continue
-            fa = max(0, int(round(s / hop_seconds)))
-            fb = min(n_f, int(round(e / hop_seconds)))
-            next_gap = (notes_s1[idx_n + 1][1] - e) if idx_n + 1 < len(notes_s1) else 9.9
-            best_split: tuple[int, int, int] | None = None
-            best_score = -1.0
-            for f in range(fa + 8, fb - 8 + 1):
-                if f - 2 < 0 or f + 1 >= n_f:
-                    continue
-                if not (
-                    np.isfinite(s_m[f - 2])
-                    and np.isfinite(s_m[f + 1])
-                    and abs(float(s_m[f + 1]) - float(s_m[f - 2])) > 1e-4
-                ):
-                    continue
-                sb_win = s_b[max(fa + 4, f - 2) : min(fb - 4, f + 2)]
-                if sb_win.size == 0:
-                    continue
-                sb_pk = float(np.max(sb_win))
-                if sb_pk < 0.25:
-                    continue
-                op_win = onset_p[max(fa + 4, f - 2) : min(fb - 4, f + 2)]
-                op_pk = float(np.max(op_win)) if op_win.size > 0 else 0.0
-                ests1, iqr1, sl1 = _plateau_split_stats(
-                    fa, f, yin_m, yin_c, pesto_m, pesto_c, r_m, r_c, s_m, s_c, tc_arr, trim_tail=False
-                )
-                ests2, iqr2, sl2 = _plateau_split_stats(
-                    f, fb, yin_m, yin_c, pesto_m, pesto_c, r_m, r_c, s_m, s_c, tc_arr, trim_tail=(next_gap >= 0.05)
-                )
-                if len(ests1) < 3 or len(ests2) < 3:
-                    continue
-                m1, m2 = float(np.median(ests1)), float(np.median(ests2))
-                p1, p2 = int(round(m1)), int(round(m2))
-                ac_step = m2 - m1
-
-                if (
-                    p1 != p2
-                    and abs(ac_step) >= 0.85
-                    and abs(m1 - p1) <= 0.34
-                    and abs(m2 - p2) <= 0.34
-                    and iqr1 <= 0.36
-                    and iqr2 <= 0.36
-                ):
-                    sm_step = float(s_m[f + 1]) - float(s_m[f - 2])
-                    v4_step = float(np.median(v4_arr[sl2])) - float(np.median(v4_arr[sl1]))
-                    if (
-                        abs(sm_step) >= 0.80
-                        and 0.75 <= abs(v4_step) <= 5.5
-                        and (sm_step * ac_step > 0)
-                        and (v4_step * ac_step > 0)
-                        and abs(v4_step - ac_step) <= 0.75
-                        and abs(sm_step - ac_step) <= 0.75
-                    ):
-                        sc_val = sb_pk + op_pk + 0.25 * abs(ac_step)
-                        if sc_val > best_score:
-                            best_score = sc_val
-                            best_split = (f, p1, p2)
-                elif (f - fa) >= 12 and (fb - f) >= 12 and sb_pk >= 0.34 and abs(ac_step) <= 0.45:
-                    sf_win = sf_arr[max(fa + 4, f - 4) : min(fb - 4, f + 2)] if sf_arr is not None else np.empty(0)
-                    sf_pk = float(np.max(sf_win)) if sf_win.size > 0 else 0.0
-                    pre_rms = float(np.max(rms_arr[max(fa + 2, f - 24) : max(fa + 3, f - 5)]))
-                    dip_rms = float(np.min(rms_arr[max(fa + 3, f - 14) : f + 1]))
-                    post_rms = float(np.max(rms_arr[f : min(fb, f + 10)]))
-                    pre_vp = float(np.max(vprob[max(fa + 2, f - 24) : max(fa + 3, f - 5)]))
-                    dip_vp = float(np.min(vprob[max(fa + 3, f - 14) : f + 1]))
-                    op_val_w = onset_p[max(fa + 4, f - 9) : min(fb - 4, f + 2)]
-                    op_valley = float(np.max(op_val_w)) if op_val_w.size > 0 else 0.0
-                    cue_op_sf = (
-                        op_pk >= 0.35
-                        and sf_pk >= 1.15
-                        and post_rms >= 0.40 * pre_rms
-                        and ((e - f * hop_seconds) >= 0.105 or post_rms >= 0.72 * pre_rms)
-                        and dip_rms <= 0.86 * min(pre_rms, post_rms)
-                        and iqr1 <= 0.65
-                        and iqr2 <= 0.50
-                    )
-                    cue_vp_rms = (
-                        pre_vp >= 0.94
-                        and dip_vp <= 0.72 * pre_vp
-                        and dip_rms <= 0.80 * pre_rms
-                        and post_rms >= max(1.12 * dip_rms, 0.42 * pre_rms)
-                        and ((e - f * hop_seconds) >= 0.105 or post_rms >= 0.72 * pre_rms)
-                        and op_valley >= 0.08
-                        and iqr1 <= 0.26
-                        and iqr2 <= 0.26
-                    )
-                    if cue_op_sf or cue_vp_rms:
-                        sc_val = sb_pk + op_valley
-                        if sc_val > best_score:
-                            best_score = sc_val
-                            best_split = (f, p, p)
-            if best_split is not None:
-                f_sp, p1, p2 = best_split
-                t_sp = f_sp * hop_seconds
-                if t_sp - s >= 0.085 and e - t_sp >= 0.085:
-                    out.append((p1, s, t_sp))
-                    out.append((p2, t_sp, e))
-                    continue
-            out.append((p, s, e))
-    else:
-        out = list(notes_s1)
-
-    # 3) Bridge crossover-dip legato gaps where vocal energy & multi-tracker F0 remain active.
-    noise_rms = float(np.percentile(rms_arr, 15))
-    ns = [[int(p), float(s), float(e)] for p, s, e in out]
-    for i in range(len(ns) - 1):
-        p_cur, s_cur, e_cur = ns[i]
-        p_nxt, s_nxt, e_nxt = ns[i + 1]
-        gap = s_nxt - e_cur
-        if not (0.010 < gap <= 0.185 and p_cur != p_nxt):
-            continue
-        fa = max(0, int(round(s_cur / hop_seconds)))
-        fb = min(n_f, max(fa + 1, int(round(e_cur / hop_seconds))))
-        fc = min(n_f, max(fb, int(round(s_nxt / hop_seconds))))
-        fd = min(n_f, max(fc + 1, int(round(e_nxt / hop_seconds))))
-        if fc <= fb:
-            continue
-        tail_ref = float(np.median(rms_arr[max(fa, fb - 6) : fb]))
-        next_ref = float(np.median(rms_arr[fc : min(fd, fc + 6)]))
-        ref_both = min(tail_ref, next_ref)
-        gap_rms = rms_arr[fb:fc]
-        min_g, med_g = float(np.min(gap_rms)), float(np.median(gap_rms))
-        op_win = onset_p[max(fb, fc - 1) : min(n_f, fc + 2)]
-        op_fc = float(np.max(op_win)) if op_win.size > 0 else 0.0
-        fl_win = sf_arr[max(fb, fc - 2) : min(n_f, fc + 2)] if sf_arr is not None else np.empty(0)
-        fl_fc = float(np.max(fl_win)) if fl_win.size > 0 else 0.0
-        sb_int = float(np.max(s_b[fb : max(fb + 1, fc - 2)])) if (s_b is not None and (fc - fb) > 2) else 0.0
-        if not (
-            min_g >= max(0.0048, 3.6 * noise_rms, 0.20 * ref_both)
-            and med_g >= max(0.0068, 4.5 * noise_rms, 0.32 * ref_both)
-            and min_g >= 0.48 * med_g
-            and (op_fc < 0.70 or fl_fc <= 1.35)
-            and sb_int < 0.28
-        ):
-            continue
-        p_lo, p_hi = min(p_cur, p_nxt) - 1.3, max(p_cur, p_nxt) + 1.3
-        some_xover = (
-            s_c is not None
-            and s_m is not None
-            and bool(np.all(np.isfinite(s_m[fb:fc])))
-            and float(np.min(s_c[fb:fc])) >= 0.60
-            and float(np.percentile(s_c[fb:fc], 25)) >= 0.80
-            and float(np.median(s_c[fb:fc])) >= 0.88
-            and p_lo <= float(np.median(s_m[fb:fc] - 0.5 * tc_arr[fb:fc])) <= p_hi
-        )
-        harm_ok = sum(
-            1
-            for f in range(fb, fc)
-            if (
-                int(np.isfinite(yin_m[f]) and yin_c[f] >= 0.75 and p_lo <= (yin_m[f] - tc_arr[f]) <= p_hi)
-                + int(
-                    np.isfinite(pesto_m[f]) and pesto_c[f] >= 0.65 and p_lo <= (pesto_m[f] - tc_arr[f]) <= p_hi
-                )
-                + int(
-                    r_m is not None
-                    and r_c is not None
-                    and np.isfinite(r_m[f])
-                    and r_c[f] >= 0.55
-                    and p_lo <= (r_m[f] - tc_arr[f]) <= p_hi
-                )
-            )
-            >= 2
-        )
-        if some_xover or (harm_ok == (fc - fb)):
-            ns[i][2] = s_nxt
-
-    return [(int(p), float(s), float(e)) for p, s, e in ns]
-
-
-def _trim_overextended_note_ends(
-    ns: list[list[Any]],
-    voiced_arr: np.ndarray,
-    vprob: np.ndarray,
-    onset_p: np.ndarray,
-    rms_arr: np.ndarray,
-    pesto_c: np.ndarray,
-    s_b: np.ndarray | None,
-    hop_seconds: float,
-    min_note_seconds: float,
-) -> set[int]:
-    """Pass A: trim absorbed closure valleys, internal re-attack scoops, and low-confidence reverb tails."""
-    n_f = len(rms_arr)
-    m = len(ns)
-    trimmed: set[int] = set()
-    for i in range(m):
-        fa = max(0, int(round(ns[i][1] / hop_seconds)))
-        fb = min(n_f, max(fa + 1, int(round(ns[i][2] / hop_seconds))))
-        if fb - fa < 9:
-            continue
-        peak_rms = float(np.max(rms_arr[fa:fb]))
-        if i + 1 < m:
-            fc = min(n_f, max(fb, int(round(ns[i + 1][1] / hop_seconds))))
-            if (ns[i + 1][1] - ns[i][2]) <= 0.015 and ns[i][0] != ns[i + 1][0]:
-                if (fb - fa) >= 16:
-                    win_s = max(fa + 8, fb - 18)
-                    unv_idx = np.flatnonzero(~voiced_arr[win_s : max(win_s, fb - 2)])
-                    if len(unv_idx) >= 2:
-                        u_start = win_s + int(unv_idx[0])
-                        u_end = win_s + int(unv_idx[-1]) + 1
-                        if float(np.min(rms_arr[u_start:u_end])) <= 0.35 * peak_rms:
-                            ns[i][2] = max(ns[i][1] + min_note_seconds, u_start * hop_seconds)
-                            fb = int(round(ns[i][2] / hop_seconds))
-                            trimmed.add(i)
-                    else:
-                        sub_s = max(fa + 7, fb - 14)
-                        sub_r = rms_arr[sub_s:fb]
-                        if len(sub_r) >= 2:
-                            d_rel = int(np.argmin(sub_r))
-                            d_f = sub_s + d_rel
-                            if sub_r[d_rel] <= 0.22 * peak_rms and vprob[d_f] <= 0.24:
-                                cut_f = d_f
-                                while (
-                                    cut_f > fa + 7
-                                    and rms_arr[cut_f - 1] <= 0.30 * peak_rms
-                                    and vprob[cut_f - 1] <= 0.28
-                                ):
-                                    cut_f -= 1
-                                ns[i][2] = max(ns[i][1] + min_note_seconds, cut_f * hop_seconds)
-                                fb = cut_f
-                                trimmed.add(i)
-                if (
-                    i not in trimmed
-                    and (fb - fa) >= 26
-                    and 1 <= abs(ns[i + 1][0] - ns[i][0]) <= 3
-                    and s_b is not None
-                ):
-                    if float(np.max(onset_p[max(0, fc - 2) : min(n_f, fc + 2)])) < 0.35:
-                        for t in range(max(fa + 14, fb - 24), fb - 4):
-                            if (
-                                onset_p[t] >= 0.65
-                                and float(np.max(s_b[max(0, t - 1) : min(n_f, t + 2)])) >= 0.30
-                            ):
-                                dip_s = max(fa + 10, t - 6)
-                                dip_f = dip_s + int(np.argmin(rms_arr[dip_s : t + 1]))
-                                if (
-                                    rms_arr[dip_f] <= 0.82 * peak_rms
-                                    and float(np.min(vprob[dip_s : t + 1])) <= 0.50
-                                ):
-                                    ns[i][2] = max(ns[i][1] + min_note_seconds, dip_f * hop_seconds)
-                                    fb = dip_f
-                                    trimmed.add(i)
-                                    break
-        gap_after = (ns[i + 1][1] - ns[i][2]) if i + 1 < m else 999.0
-        if gap_after >= 0.070 and (fb - fa) >= 11:
-            min_f_keep = fa + 8
-            trim_f = fb
-            while trim_f > min_f_keep:
-                f_chk = trim_f - 1
-                if (
-                    vprob[f_chk] < 0.35
-                    and rms_arr[f_chk] < max(0.0045, 0.28 * peak_rms)
-                    and (pesto_c[f_chk] < 0.50 or rms_arr[f_chk] < 0.20 * peak_rms)
-                ):
-                    trim_f -= 1
-                else:
-                    break
-            if trim_f < fb:
-                ns[i][2] = max(ns[i][1] + min_note_seconds, trim_f * hop_seconds)
-                trimmed.add(i)
-    return trimmed
-
-
-def calibrate_note_boundaries(
-    notes: Sequence[tuple[int, float, float]],
-    voiced: np.ndarray,
-    voicing_probability: np.ndarray,
-    onset_probability: np.ndarray,
-    rms: np.ndarray,
-    yin_midi: np.ndarray,
-    yin_confidence: np.ndarray,
-    pesto_midi: np.ndarray,
-    pesto_confidence: np.ndarray,
-    tuning_offset: float | np.ndarray,
-    hop_seconds: float,
-    duration_seconds: float,
-    *,
-    rmvpe_midi: np.ndarray | None = None,
-    rmvpe_confidence: np.ndarray | None = None,
-    some_midi: np.ndarray | None = None,
-    some_confidence: np.ndarray | None = None,
-    some_bounds: np.ndarray | None = None,
-    salience_flux: np.ndarray | None = None,
-    min_note_seconds: float = 0.08,
-) -> list[tuple[int, float, float]]:
-    """Bidirectionally calibrate note end times without changing note count, pitches, or onsets.
-
-    Pass A trims over-extended ends caused by backwards pre-transition merging across unvoiced/closure
-    valleys, absorbed internal re-attack scoops, or low-confidence reverb/breath release tails.
-    Pass B bridges early-cutoff phonated legato transitions (preserving plosive/articulated rests) and
-    extends active harmonic vocal sustains supported by physical F0 trackers (YIN/PESTO/RMVPE).
-    """
-    ns = [[int(p), float(s), float(e)] for p, s, e in notes]
-    if not ns or len(rms) == 0 or hop_seconds <= 0:
-        return [(int(p), float(s), float(e)) for p, s, e in ns]
-
-    rms_arr = np.asarray(rms, dtype=np.float32)
-    n_f = len(rms_arr)
-    vprob = np.asarray(voicing_probability, dtype=np.float32)
-    onset_p = np.asarray(onset_probability, dtype=np.float32)
-    voiced_arr = np.asarray(voiced, dtype=bool)
-    yin_m = np.asarray(yin_midi, dtype=np.float32)
-    yin_c = np.asarray(yin_confidence, dtype=np.float32)
-    pesto_m = np.asarray(pesto_midi, dtype=np.float32)
-    pesto_c = np.asarray(pesto_confidence, dtype=np.float32)
-    r_m = np.asarray(rmvpe_midi, dtype=np.float32) if rmvpe_midi is not None and len(rmvpe_midi) == n_f else None
-    r_c = np.asarray(rmvpe_confidence, dtype=np.float32) if rmvpe_confidence is not None and len(rmvpe_confidence) == n_f else None
-    s_m = np.asarray(some_midi, dtype=np.float32) if some_midi is not None and len(some_midi) == n_f else None
-    s_c = np.asarray(some_confidence, dtype=np.float32) if some_confidence is not None and len(some_confidence) == n_f else None
-    s_b = np.asarray(some_bounds, dtype=np.float32) if some_bounds is not None and len(some_bounds) == n_f else None
-    flux = np.asarray(salience_flux, dtype=np.float32) if salience_flux is not None and len(salience_flux) == n_f else None
-    tc_arr = np.broadcast_to(np.asarray(tuning_offset, dtype=np.float32), (n_f,))
-
-    noise_rms = float(np.percentile(rms_arr, 15))
-    loud = rms_arr[rms_arr >= 0.004]
-    p90 = float(np.percentile(loud, 90)) if len(loud) >= 4 else 0.05
-
-    trimmed_i = _trim_overextended_note_ends(
-        ns, voiced_arr, vprob, onset_p, rms_arr, pesto_c, s_b, hop_seconds, min_note_seconds
-    )
-
-    m = len(ns)
-    for i in range(m):
-        if i in trimmed_i:
-            continue
-        p_cur = float(ns[i][0])
-        fa = max(0, int(round(ns[i][1] / hop_seconds)))
-        fb = min(n_f, max(fa + 1, int(round(ns[i][2] / hop_seconds))))
-        peak_rms = float(np.max(rms_arr[fa:fb]))
-        tail_ref_rms = float(np.median(rms_arr[max(fa, fb - 6) : fb]))
-
-        if i + 1 < m:
-            p_nxt = float(ns[i + 1][0])
-            gap = ns[i + 1][1] - ns[i][2]
-            fc = min(n_f, max(fb, int(round(ns[i + 1][1] / hop_seconds))))
-            fd = min(n_f, max(fc + 1, int(round(ns[i + 1][2] / hop_seconds))))
-            next_ref_rms = float(np.median(rms_arr[fc : min(fd, fc + 6)]))
-            ref_both = min(tail_ref_rms, next_ref_rms)
-
-            if 0.0 < gap <= 0.185 and ns[i][0] != ns[i + 1][0]:
-                if fc <= fb:
-                    ns[i][2] = ns[i + 1][1]
-                    continue
-                gap_rms = rms_arr[fb:fc]
-                min_g, med_g = float(np.min(gap_rms)), float(np.median(gap_rms))
-                op_fc = float(np.max(onset_p[max(fb, fc - 1) : min(n_f, fc + 2)]))
-                fl_fc = float(np.max(flux[max(fb, fc - 2) : min(n_f, fc + 2)])) if flux is not None else 0.0
-                some_all = (
-                    s_c is not None
-                    and s_m is not None
-                    and bool(np.all(np.isfinite(s_m[fb:fc])))
-                    and float(np.min(s_c[fb:fc])) >= 0.80
-                    and float(np.median(s_c[fb:fc])) >= 0.88
-                    and (
-                        abs(float(np.median(s_m[fb:fc] - 0.5 * tc_arr[fb:fc])) - p_cur) <= 1.6
-                        or abs(float(np.median(s_m[fb:fc] - 0.5 * tc_arr[fb:fc])) - p_nxt) <= 1.6
-                    )
-                )
-                micro_conn = (
-                    gap <= 0.058
-                    and min_g >= max(0.0045, 3.5 * noise_rms, 0.34 * ref_both)
-                    and min_g >= 0.65 * med_g
-                )
-                flat_murmur = (
-                    gap <= 0.185
-                    and min_g >= max(0.0048, 3.6 * noise_rms, 0.20 * ref_both)
-                    and med_g >= max(0.0068, 4.5 * noise_rms, 0.32 * ref_both)
-                    and min_g >= 0.50 * med_g
-                    and some_all
-                    and (op_fc < 0.70 or fl_fc <= 1.35)
-                )
-                if micro_conn or flat_murmur:
-                    ns[i][2] = ns[i + 1][1]
-                    continue
-
-            hard_stop_s = ns[i + 1][1] - (0.025 if ns[i][0] == ns[i + 1][0] else 0.012)
-            max_f = min(n_f, fb + 8, int(np.floor(hard_stop_s / hop_seconds)))
-        else:
-            hard_stop_s = duration_seconds
-            max_f = min(n_f, fb + 9)
-
-        if max_f > fb:
-            min_active_rms = max(0.0050, 3.8 * noise_rms, 0.06 * p90, 0.28 * peak_rms)
-            ext_f = fb
-            for f in range(fb, max_f):
-                if rms_arr[f] < min_active_rms:
-                    break
-                if f > fb and rms_arr[f] > 1.20 * rms_arr[f - 1]:
-                    break
-                ym = float(yin_m[f] - tc_arr[f]) if np.isfinite(yin_m[f]) else np.nan
-                pm = float(pesto_m[f] - tc_arr[f]) if np.isfinite(pesto_m[f]) else np.nan
-                rm = float(r_m[f] - 0.5 * tc_arr[f]) if (r_m is not None and np.isfinite(r_m[f])) else np.nan
-                y_ok = np.isfinite(ym) and yin_c[f] >= 0.86 and (-1.50 <= (ym - p_cur) <= 1.00)
-                p_ok = np.isfinite(pm) and pesto_c[f] >= 0.52 and (-1.45 <= (pm - p_cur) <= 1.00)
-                r_ok = r_c is not None and np.isfinite(rm) and r_c[f] >= 0.45 and (-1.50 <= (rm - p_cur) <= 1.00)
-                if (int(y_ok) + int(p_ok) + int(r_ok)) >= 2:
-                    ext_f = f + 1
-                else:
-                    break
-            if ext_f > fb:
-                ns[i][2] = min(hard_stop_s, max(ns[i][2], ext_f * hop_seconds))
-
-    return [(int(p), float(s), float(e)) for p, s, e in ns]
 
 
 def extract_normalized_acoustic_tracks(

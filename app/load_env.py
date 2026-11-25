@@ -20,24 +20,16 @@ TRANSCRIPTIONS_DIR = Path(__file__).resolve().parent.parent / "data" / "transcri
 class RefinementSettings:
     """Overrides of the neural extractor's refinement steps (``HTI_<FIELD>`` in upper case).
 
-    ``None`` (variable unset) keeps the step's own default, some of which depend on which optional
-    models are mounted.
+    ``None`` (variable unset) keeps the step's own default.
     """
 
     hybrid_refinement: bool | None = None
     low_register_refinement: bool | None = None
-    use_rmvpe: bool | None = None
-    use_some: bool | None = None
-    consensus_voicing_rescue: bool | None = None
     anchor_measured_pitch: bool | None = None
     absorb_approach_slides: bool | None = None
     cue_agreement_rearticulation: bool | None = None
-    suppress_unvoiced_hallucinations: bool | None = None
     melodic_scale_calibration: bool | None = None
     melodic_interval_refinement: bool | None = None
-    note_boundary_calibration: bool | None = None
-    note_level_calibration: bool | None = None
-    note_rearticulation_calibration: bool | None = None
 
     def as_kwargs(self) -> dict[str, bool | None]:
         return {item.name: getattr(self, item.name) for item in fields(self)}
@@ -61,10 +53,8 @@ class Settings:
     # Default enhancement when a caller does not choose one; None keeps the extractor's "auto".
     enhancement_mode: str | None = None
     preserve_short_repeats: bool | None = None
-    # Enhancement checkpoint overrides; None keeps app/models/<model>/weights/.
+    # Enhancement checkpoint override; None keeps app/models/gtcrn/weights/.
     gtcrn_model_path: Path | None = None
-    hdemucs_model_path: Path | None = None
-    convtasnet_model_path: Path | None = None
     refinement: RefinementSettings = field(default_factory=RefinementSettings)
     transcriptions_dir: Path = TRANSCRIPTIONS_DIR
 
@@ -122,7 +112,5 @@ def load_env(environ: Mapping[str, str] = os.environ) -> Settings:
         enhancement_mode=text("HTI_ENHANCEMENT_MODE"),
         preserve_short_repeats=optional_flag("HTI_PRESERVE_SHORT_REPEATS"),
         gtcrn_model_path=optional_path("HTI_GTCRN_MODEL_PATH"),
-        hdemucs_model_path=optional_path("HTI_HDEMUCS_MODEL_PATH"),
-        convtasnet_model_path=optional_path("HTI_CONVTASNET_MODEL_PATH"),
         refinement=refinement,
     )

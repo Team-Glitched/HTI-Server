@@ -16,7 +16,7 @@ PyTorch를 사용할 수 있으면 `NeuralPitchExtractor`를 기본 사용한다
 class CustomPitchExtractor:
     name = "hti-neural-v1"
 
-    def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack:
+    def extract(self, audio: AudioBuffer) -> PitchTrack:
         ...
 ```
 
@@ -49,14 +49,15 @@ class CustomPitchExtractor:
 체크포인트를 읽고 실행하는 데 필요한 코드는 `app/models/hti_vocal/`에 있다.
 
 - `config.py` · 체크포인트의 `config`(특징·모델 하이퍼파라미터) 스키마
-- `model.py` · 보컬 v1~v4 신경망 구조
+- `model.py` · 보컬 v4 신경망 구조
 - `features.py` · log-mel 입력 특징
 - `sequence_decoder.py`, `voicing_refiner.py`, `octave_fusion.py` · 체크포인트에 저장된 후처리
 - `periodicity.py`, `yin_track.py` · YIN 주기성·음높이 보조 신호
 
 학습·평가 파이프라인은 [HTI-Training](https://github.com/Team-Glitched/HTI-Training)에 있으며
-이 모듈을 그대로 가져다 쓴다. 모델 구조나 후처리를 바꾸면 기존 운영 체크포인트가 그대로
-로드되는지 먼저 확인하고, 학습 저장소가 고정한 서버 커밋을 갱신한다.
+이 모듈을 그대로 가져다 쓴다. 서버에는 운영에 쓰는 v4 구조만 있으므로, 다른 구조(v1~v3 등)를
+학습할 때는 학습 저장소에 그 구조를 둔다. 모델 구조나 후처리를 바꾸면 기존 운영 체크포인트가
+그대로 로드되는지 먼저 확인하고, 학습 저장소가 고정한 서버 커밋을 갱신한다.
 
 피아노처럼 다성인 악기는 보컬 프레임 라벨과 모델을 재사용하지 않는다. 현재 악기 입력은
 Basic Pitch 워커(`app/models/basic_pitch/`)가 처리한다.

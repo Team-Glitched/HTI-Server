@@ -49,8 +49,6 @@ def build_denoiser(settings: Settings) -> Denoiser:
     defaults = EnhancerWeights()
     weights = EnhancerWeights(
         gtcrn=settings.gtcrn_model_path or defaults.gtcrn,
-        hdemucs=settings.hdemucs_model_path or defaults.hdemucs,
-        convtasnet=settings.convtasnet_model_path or defaults.convtasnet,
     )
     return Denoiser(weights, default_mode=settings.enhancement_mode)
 
