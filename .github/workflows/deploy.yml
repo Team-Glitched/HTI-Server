@@ -104,7 +104,11 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-          # No GHA layer cache: the CUDA layers alone exceed what the 10 GB repository cache keeps.
+          # Layer cache in the registry (the CUDA layers exceed the 10 GB GHA cache). Reusing the
+          # cached dependency layers keeps their digests, so the node pulls only changed layers.
+          # Pull requests read it anonymously (the package is public); only main writes it.
+          cache-from: type=registry,ref=${{ steps.image.outputs.name }}:buildcache
+          cache-to: ${{ env.PUBLISH == 'true' && format('type=registry,ref={0}:buildcache,mode=max', steps.image.outputs.name) || '' }}
 
   deploy:
     needs: build

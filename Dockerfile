@@ -25,16 +25,23 @@ RUN if [ "$HTI_INSTALL_BASIC_PITCH" = "1" ]; then \
 ENV HTI_BASIC_PITCH_PYTHON=/opt/basic-pitch/bin/python
 
 FROM audio-runtime AS service
-COPY pyproject.toml README.md ./
-# The API, conversion flow, model code and weights; .dockerignore keeps out local-only checkpoints.
-COPY app ./app
+# Dependencies first, from pyproject.toml alone, so a code-only change reuses these layers and a
+# node pulls only the few-MB app layer instead of the ~3.8 GB PyTorch one. The project is installed
+# from a stub (empty package, blank README) and removed again, leaving just its dependencies.
 # CUDA 12.6 PyTorch: the last CUDA line whose wheels still carry Pascal (sm_60, runs on the GT 1030's
 # sm_61); 12.8+ and 13 drop it. Its nvidia-* libraries also serve the Basic Pitch worker's ONNX
 # Runtime (bundled_cuda_library_dirs). Without a GPU it runs on CPU.
+COPY pyproject.toml /tmp/deps/
 RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cu126 'torch==2.14.1' \
-    && pip install --no-cache-dir '.[neural]'
+    && mkdir /tmp/deps/app && touch /tmp/deps/app/__init__.py /tmp/deps/README.md \
+    && pip install --no-cache-dir '/tmp/deps[neural]' \
+    && pip uninstall -y hti-midi-service \
+    && rm -rf /tmp/deps
 
 RUN mkdir -p /service/data/transcriptions && chown 10001:10001 /service/data/transcriptions
+# The API, conversion flow, model code and weights; .dockerignore keeps out local-only checkpoints.
+# uvicorn imports them from the working directory, so the project itself is not pip-installed.
+COPY app ./app
 USER 10001:10001
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
