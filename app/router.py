@@ -19,11 +19,11 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 
 
 def create_router(models: ModelManager) -> APIRouter:
-    """Routes served with ``models``; conversions beyond ``models.concurrency`` wait their turn."""
+    """Routes served with ``models``. Conversions run one at a time; the rest wait their turn."""
     router = APIRouter()
     pipeline, store, runtime = models.pipeline, models.store, models.runtime
     engine_name, vocal_version = models.engine_name, models.vocal_version
-    inference_semaphore = asyncio.Semaphore(max(1, models.concurrency))
+    conversion_lock = asyncio.Lock()
 
     @router.get("/", include_in_schema=False)
     async def index() -> dict[str, str]:
@@ -66,7 +66,7 @@ def create_router(models: ModelManager) -> APIRouter:
                 min_note_ms=min_note_ms,
                 enhance=enhance,
             )
-            async with inference_semaphore:
+            async with conversion_lock:
                 result, decision = await run_in_threadpool(
                     pipeline.convert, content, audio.filename, options, soundKind
                 )
@@ -114,7 +114,7 @@ def create_router(models: ModelManager) -> APIRouter:
             return {"engineVersion": engine, **result.as_dict()}
 
         try:
-            async with inference_semaphore:
+            async with conversion_lock:
                 return await run_in_threadpool(analyze)
         except BasicPitchUnavailable as exception:
             LOGGER.warning("Basic Pitch analysis failed", exc_info=True)

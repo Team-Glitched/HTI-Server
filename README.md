@@ -23,11 +23,11 @@ AI 서버다. 제품 UI는 제공하지 않으며 HTTP API로만 사용한다. �
 | `app/main.py` | 진입점(`uvicorn app.main:app`). 환경변수 설정을 불러오고, 모델을 불러온 뒤 FastAPI 앱·CORS를 만들고 라우터를 등록한다 |
 | `app/load_env.py` | 서비스가 읽는 모든 환경변수(`HTI_*`)를 한 번에 읽고 검증해 `Settings`로 돌려준다. 다른 모듈은 환경변수를 읽지 않는다 |
 | `app/router.py` | 라우팅 정의: 요청 검증, 변환 호출, 응답 형식 |
-| `app/model_manager.py` | `ModelManager`: 설정대로 tool을 불러와 파이프라인을 조립하고, 결과 저장소·동시 처리 수와 함께 라우터에 제공하며 종료 시 정리한다 |
+| `app/model_manager.py` | `ModelManager`: 설정대로 tool을 불러와 파이프라인을 조립하고, 결과 저장소와 함께 라우터에 제공하며 종료 시 정리한다 |
 | `app/pipeline/` | 변환 파이프라인 조립(`pipeline.py`)과 단계 사이에 오가는 타입·tool 계약(`types.py`). 처리는 하지 않고 tool을 순서대로 부른다 |
-| `app/tool/` | 파이프라인이 조립하는 도구. 모델마다 하나씩 따로 쓸 수 있는 모듈: `decoder`(ffmpeg), `denoiser`(GTCRN), `model_selector`(보컬/악기 판정), `hti_vocal`(v4 음높이 + `HtiVocal` 허밍 분기), `hti_refinement`(v4 보정), `pesto`·`yin`(음높이 측정기), `basic_pitch`(악기 워커 풀), `notes`(음높이 → MIDI 노트), `humming_input`, `device` |
+| `app/tool/` | 파이프라인이 조립하는 도구. 모델마다 하나씩 따로 쓸 수 있는 모듈: `decoder`(ffmpeg), `denoiser`(GTCRN), `model_selector`(보컬/악기 판정), `hti_vocal`(v4 음높이 + `HtiVocal` 허밍 분기), `hti_refinement`(v4 보정), `pesto`·`yin`(음높이 측정기), `basic_pitch`(악기 워커), `notes`(음높이 → MIDI 노트), `humming_input`, `device` |
 | `app/models/` | 운영에서 쓰는 모델 코드와 그 가중치(`<모델>/weights/`): HTI v4 신경망(`hti_vocal/`, 운영 체크포인트 `weights/humtrans-max-v4-factorized/vocal-v4-final.pt` = `V4_CHECKPOINT`), GTCRN, PESTO, Basic Pitch 워커와 설치 스크립트(`basic_pitch/`) |
-| `app/capacity.py`, `app/result_store.py` | 서버 운영: 시작 시 동시 처리 수 계산, 변환 결과 JSON 저장·조회 |
+| `app/result_store.py` | 변환 결과 JSON 저장·조회 |
 | `tests/`, `docs/` | 테스트, 설계·운영 문서 |
 
 파이프라인은 다음 순서로 동작한다. 잡음 제거 이후의 모든 단계(모델 선택과 두 처리 분기)는 잡음을
@@ -71,30 +71,31 @@ docker build -t hti-midi-service .
 docker run --rm --gpus all -p 8000:8000 -v "$PWD/data:/service/data" hti-midi-service
 ```
 
-### 장치, 모델 사전 적재, 동시 처리
+### 장치, 모델 상주, 요청 처리
 
-- `HTI_DEVICE`(`auto`·`cuda`·`mps`·`cpu`)가 정한 한 장치에서 v4 신경망, GTCRN 잡음 제거, PESTO가
-  모두 돈다. `auto`는 CUDA → MPS → CPU 순이고,
+- `HTI_DEVICE`(`auto`·`cuda`·`mps`·`cpu`)가 정한 한 장치에 운영 모델이 모두 올라간다: v4 신경망과
+  그 발성 보정 MLP(`voicingRefiner`), GTCRN 잡음 제거, PESTO. `auto`는 CUDA → MPS → CPU 순이고,
   명시한 장치가 없으면 시작에 실패한다. Basic Pitch는 별도 환경의 ONNX Runtime이 같은 장치를 쓴다
-  (CUDA면 `CUDAExecutionProvider`, 그 외 CPU).
-- 서버는 요청을 받기 전에 모든 모델을 적재하고 한 번씩 실행한다. Basic Pitch는 요청마다 프로세스를
-  띄우지 않고, 동시 처리 칸마다 상주 워커 하나를 띄워 모델을 올리고 짧은 화음으로 예열한다(numba
-  JIT 캐시도 이때 만들어진다). 그래서 `/health`가 응답하는 시점에는 첫 요청도 평소 속도로 처리된다.
-- 동시 처리 수는 `HTI_CONCURRENCY_CANDIDATES`(기본 `1,2,3,4`) 중에서 시작 시 고른다. CUDA에서는
-  60초 입력 한 건의 HTI 활성 메모리(VRAM·프로세스 메모리)를 측정하고, Basic Pitch 워커를 하나씩
-  추가하며 실제 사용량을 잰다. 다음 후보가 `HTI_VRAM_BUDGET_FRACTION`(기본 0.85)×VRAM과
-  `HTI_MEMORY_BUDGET_FRACTION`(기본 0.85)×컨테이너 메모리 한도 안에 들어갈 때만 늘린다. 한 칸도
-  들어가지 않으면 시작에 실패한다. CPU·MPS에서는 가장 작은 후보를 쓴다. 넘치는 요청은 서비스
-  안에서 대기한다.
-- `GET /health`의 `runtime`에 고른 장치·동시 처리 수·측정값이 나온다.
+  (CUDA면 `CUDAExecutionProvider`, 그 외 CPU). 모델이 아닌 신호 처리(디코딩, log-mel, YIN, STFT,
+  규칙 기반 보정·모델 선택)는 CPU에서 돈다.
+- 서버는 요청을 받기 전에 모든 모델을 장치에 올리고 한 번씩 실행해 두며, 종료할 때까지 그대로 둔다.
+  Basic Pitch는 요청마다 프로세스를 띄우지 않고 상주 워커 하나가 모델을 올리고 짧은 화음으로
+  예열한다(numba JIT 캐시도 이때 만들어진다). 그래서 `/health`가 응답하는 시점에는 첫 요청도 평소
+  속도로 처리된다.
+- 서버 하나는 변환을 한 번에 하나씩 처리하고, 그동안 들어온 요청은 서버 안에서 차례를 기다린다.
+  동시 처리량은 서버(Pod) 수로 늘린다.
+- `GET /health`의 `runtime`에 장치와 Basic Pitch의 ONNX 실행 장치가 나온다.
 
 ### 운영 배포
 
 운영 서버는 `k3s-for-service` 클러스터의 `narackrock` 네임스페이스에서
-`narackrock-hti` Deployment로 돈다. 매니페스트는
+`narackrock-hti` Deployment(Pod 3개)로 돈다. 노드의 GPU 한 장은 NVIDIA 장치 플러그인의
+time-slicing으로 Pod들이 나눠 쓴다(메모리 격리 없음). 매니페스트는
 [`parafara/narackrock-deploy`](https://github.com/parafara/narackrock-deploy)에만 있고 Argo CD가
 동기화한다. 외부에 공개하지 않으며 같은 네임스페이스의 API Pod만 `http://narackrock-hti:8000`으로
-호출한다(NetworkPolicy는 `parafara-k3s-for-service-iaac`).
+호출한다(NetworkPolicy는 `parafara-k3s-for-service-iaac`). Pod마다 결과 저장소가 따로라서
+`GET /api/v1/clips/{clipId}/hti-transform`은 그 결과를 만든 Pod에서만 찾는다(API는 결과를 따로
+저장하므로 이 조회를 쓰지 않는다).
 
 `.github/workflows/deploy.yml`은 PR에서 테스트와 이미지 빌드만 하고, `main`에 push되면
 `ghcr.io/team-glitched/hti-server:main`·`:sha-<commit>`(linux/amd64)을 게시한 뒤 deploy 저장소의

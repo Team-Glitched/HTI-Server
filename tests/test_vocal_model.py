@@ -15,8 +15,8 @@ from app.models.hti_vocal.sequence_decoder import (
     decode_voicing,
 )
 from app.models.hti_vocal.voicing_refiner import (
-    apply_voicing_refiner,
     build_refiner_features,
+    build_voicing_refiner,
 )
 from app.models.hti_vocal.yin_track import centered_yin_track
 
@@ -119,7 +119,11 @@ class SequenceDecoderTests(unittest.TestCase):
 
 
 class VoicingRefinerTests(unittest.TestCase):
-    def test_refiner_features_and_numpy_runtime_are_finite(self) -> None:
+    def test_refiner_features_are_finite_and_the_mlp_runs_on_them(self) -> None:
+        try:
+            import torch
+        except ImportError:
+            self.skipTest("PyTorch is required")
         pitch_logits = np.array(
             [[3.0, 1.0, 0.0], [0.0, 2.0, 1.0], [1.0, 0.0, 3.0]],
             dtype=np.float32,
@@ -138,9 +142,8 @@ class VoicingRefinerTests(unittest.TestCase):
             "outputWeight": [[1.0, 0.0]],
             "outputBias": 0.0,
         }
-        refined = apply_voicing_refiner(
-            payload, pitch_logits, probability, periodicity, rms
-        )
+        with torch.inference_mode():
+            refined = build_voicing_refiner(payload, "cpu")(torch.from_numpy(features)).numpy()
         self.assertEqual((3, len(features[0])), features.shape)
         self.assertTrue(bool(np.isfinite(features).all()))
         np.testing.assert_allclose(refined, np.full(3, 0.7310586), rtol=1e-5)

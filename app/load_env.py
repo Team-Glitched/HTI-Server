@@ -45,9 +45,6 @@ class Settings:
     normalize_quiet_input: bool = True
     # Every torch model runs on this device: auto, cuda, mps or cpu.
     device: str = "auto"
-    concurrency_candidates: tuple[int, ...] = (1, 2, 3, 4)
-    vram_budget_fraction: float = 0.85
-    memory_budget_fraction: float = 0.85
     # Python of the Basic Pitch environment; without it INSTRUMENT conversion is unavailable.
     basic_pitch_python: str | None = None
     # Default enhancement when a caller does not choose one; None keeps the extractor's "auto".
@@ -57,16 +54,6 @@ class Settings:
     gtcrn_model_path: Path | None = None
     refinement: RefinementSettings = field(default_factory=RefinementSettings)
     transcriptions_dir: Path = TRANSCRIPTIONS_DIR
-
-
-def parse_candidates(text: str) -> tuple[int, ...]:
-    try:
-        values = sorted({int(item) for item in text.split(",") if item.strip()})
-    except ValueError as exc:
-        raise ValueError(f"HTI_CONCURRENCY_CANDIDATES must list integers, received {text!r}") from exc
-    if not values or values[0] < 1:
-        raise ValueError(f"HTI_CONCURRENCY_CANDIDATES must list positive integers, received {text!r}")
-    return tuple(values)
 
 
 def load_env(environ: Mapping[str, str] = os.environ) -> Settings:
@@ -86,12 +73,6 @@ def load_env(environ: Mapping[str, str] = os.environ) -> Settings:
     def optional_path(name: str) -> Path | None:
         return Path(value) if (value := text(name)) else None
 
-    def fraction(name: str) -> float:
-        value = float(environ.get(name, "0.85"))
-        if not 0 < value <= 1:
-            raise ValueError(f"{name} must be in (0, 1], received {value}")
-        return value
-
     device = environ.get("HTI_DEVICE", "auto").strip().lower()
     if device not in DEVICES:
         raise ValueError(f"HTI_DEVICE must be one of {list(DEVICES)}, received {device!r}")
@@ -105,9 +86,6 @@ def load_env(environ: Mapping[str, str] = os.environ) -> Settings:
         allow_yin_fallback=environ.get("HTI_ALLOW_YIN_FALLBACK", "false").lower() in {"1", "true", "yes"},
         normalize_quiet_input=flag("HTI_NORMALIZE_QUIET_INPUT", True),
         device=device,
-        concurrency_candidates=parse_candidates(environ.get("HTI_CONCURRENCY_CANDIDATES", "1,2,3,4")),
-        vram_budget_fraction=fraction("HTI_VRAM_BUDGET_FRACTION"),
-        memory_budget_fraction=fraction("HTI_MEMORY_BUDGET_FRACTION"),
         basic_pitch_python=text("HTI_BASIC_PITCH_PYTHON"),
         enhancement_mode=text("HTI_ENHANCEMENT_MODE"),
         preserve_short_repeats=optional_flag("HTI_PRESERVE_SHORT_REPEATS"),

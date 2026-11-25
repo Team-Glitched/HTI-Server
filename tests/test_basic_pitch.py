@@ -35,7 +35,7 @@ def tone(seconds=1.0, rate=22_050):
     return AudioBuffer(samples.astype(np.float32), rate, seconds)
 
 
-class BasicPitchPoolTest(unittest.TestCase):
+class BasicPitchWorkerTest(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
@@ -48,10 +48,10 @@ class BasicPitchPoolTest(unittest.TestCase):
         self.addCleanup(pool.close)
         return pool
 
-    def test_persistent_workers_serve_concurrent_requests_and_keep_chords(self):
+    def test_one_persistent_worker_serves_concurrent_requests_in_turn_and_keeps_chords(self):
         pool = self.pool()
-        pool.start(2)
-        self.assertEqual(2, len(pool.worker_pids))
+        pool.start()
+        pid = pool.worker_pid
         results = []
         threads = [threading.Thread(target=lambda: results.append(
             pool.execute(tone(), TranscriptionOptions()))) for _ in range(4)]
@@ -62,26 +62,26 @@ class BasicPitchPoolTest(unittest.TestCase):
         self.assertEqual(4, len(results))
         self.assertEqual({(60, 64)}, {tuple(n.pitch for n in r.midi_notes) for r in results})
         self.assertEqual("fake-bp", results[0].engine)
-        # The same two processes answered every request.
-        self.assertEqual(2, len(pool.worker_pids))
+        # The same process answered every request.
+        self.assertEqual(pid, pool.worker_pid)
 
     def test_a_crashed_worker_fails_its_request_and_is_replaced(self):
         marker = Path(self.folder.name) / "crash"
         marker.touch()
         pool = self.pool(FAKE_CRASH_ONCE=str(marker))
-        pool.start(1)
-        first_pid = pool.worker_pids[0]
+        pool.start()
+        first_pid = pool.worker_pid
 
         with self.assertRaises(BasicPitchUnavailable):
             pool.execute(tone(), TranscriptionOptions())
 
         result = pool.execute(tone(), TranscriptionOptions())
         self.assertEqual((60, 64), tuple(note.pitch for note in result.midi_notes))
-        self.assertNotEqual(first_pid, pool.worker_pids[0])
+        self.assertNotEqual(first_pid, pool.worker_pid)
 
     def test_without_the_basic_pitch_environment_requests_are_unavailable(self):
         pool = BasicPitchTranscriber(None)
-        pool.start(2)
+        pool.start()
         with self.assertRaises(BasicPitchUnavailable):
             pool.execute(tone(), TranscriptionOptions())
 
