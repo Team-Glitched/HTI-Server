@@ -1,7 +1,7 @@
 # HTI Audio Noise, Accompaniment & Speaker Separation (`enhance`)
 
-## 1. Architecture & Routing (`app/convert/infrastructure/audio_enhancer.py`)
-Optional preprocessing executes before quiet-input normalization and pitch extraction while keeping short/silent edge guards untouched (`_MIN_ENHANCE_SAMPLES = 2,048`, peak `< 1e-4` bypassed safely):
+## 1. Architecture & Routing (`app/tool/denoiser.py`)
+The pipeline's noise-removal stage runs right after decoding and before model selection; model selection, the HTI branch and the Basic Pitch branch all receive its output. Short/silent edge guards stay untouched (`_MIN_ENHANCE_SAMPLES = 2,048`, peak `< 1e-4` bypassed safely):
 
 - **Form field / API parameter**: `enhance: "auto" | "off" | "denoise" | "vocal" | "speaker"` on `POST /api/v1/clips/{clipId}/hti-transform` (default `"auto"`, validated to HTTP `422` on invalid values).
 - **Diagnostics metadata**: responses preserve the `hti-vocal-neural-v4` engine contract and record the applied backend in `diagnostics.enhancement` (`"none"`, `"gtcrn"`, `"hdemucs"`, `"hdemucs+gtcrn"`, `"convtasnet"`, `"convtasnet+gtcrn"`).

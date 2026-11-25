@@ -3,15 +3,16 @@ import unittest
 
 import numpy as np
 
-from app.convert.application.transcribe import TranscribeAudio
-from app.convert.domain.models import AudioBuffer, TranscriptionOptions
-from app.convert.infrastructure.audio_enhancer import (
+from app.models.hti_vocal import V4_CHECKPOINT
+from app.pipeline.types import AudioBuffer
+from app.tool.denoiser import (
+    Denoiser,
     EnhancerWeights,
     _torchaudio_available,
     enhance_audio,
 )
-from app.convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
-from app.models.hti_vocal import V4_CHECKPOINT
+from app.tool.hti_vocal import NeuralPitchExtractor
+from app.tool.notes import NoteBuilder
 
 
 def _harmonic_humming(
@@ -84,23 +85,18 @@ class AudioEnhancerTest(unittest.TestCase):
         self.assertEqual("gtcrn", enhance_audio(clean, 22_050, mode="vocal", weights=missing).applied)
         self.assertEqual("gtcrn", enhance_audio(clean, 22_050, mode="speaker", weights=missing).applied)
 
-    def test_white_noise_through_neural_extractor_with_enhancer_produces_zero_notes(self) -> None:
+    def test_white_noise_through_denoiser_and_neural_extractor_produces_zero_notes(self) -> None:
         ckpt = V4_CHECKPOINT
         if not ckpt.is_file():
             self.skipTest("vocal-v4-final.pt missing")
-        ext = NeuralPitchExtractor(
-            ckpt,
-            device="cpu",
-            use_rmvpe=False,
-            use_some=False,
-            enhancement_mode="auto",
-        )
+        ext = NeuralPitchExtractor(ckpt, device="cpu", use_rmvpe=False, use_some=False)
         noise = np.random.default_rng(11).normal(0.0, 1e-3, 2 * 22_050).astype(np.float32)
         buf = AudioBuffer(samples=tuple(noise.tolist()), sample_rate=22_050, duration_seconds=2.0)
-        tr = ext.extract(buf)
-        segs = TranscribeAudio._segment(tr.frames, tr.duration_seconds, 0.08)
+        denoised = Denoiser().run(buf, "auto")
+        tr = ext.extract(denoised.audio)
+        segs = NoteBuilder.segment(tr.frames, tr.duration_seconds, 0.08)
         self.assertEqual([], segs)
-        self.assertIn(tr.enhancement_applied, {"none", "gtcrn"})
+        self.assertIn(denoised.applied, {"none", "gtcrn"})
 
     @unittest.skipUnless(
         _torchaudio_available() and EnhancerWeights().hdemucs.is_file(),

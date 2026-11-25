@@ -1,6 +1,6 @@
 import unittest
 
-from app.convert.infrastructure.inference_capacity import Usage, plan_capacity, size_slots
+from app.capacity import Usage, plan_capacity, size_slots
 from app.load_env import load_env
 
 
@@ -61,7 +61,7 @@ class SizeSlotsTest(unittest.TestCase):
                 self.started += count
 
         pool = Pool()
-        plan = plan_capacity(transcriber=None, basic_pitch=pool, device="cpu", sample_rate=22_050,
+        plan = plan_capacity(pipeline=None, basic_pitch=pool, device="cpu", sample_rate=22_050,
                              candidates=(2, 3), vram_budget_fraction=0.85, memory_budget_fraction=0.85)
         self.assertEqual((2, 2), (plan.concurrency, pool.started))
 

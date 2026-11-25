@@ -6,10 +6,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
-from app.convert.domain.models import AudioBuffer, MidiNote, TranscriptionOptions, TranscriptionResult
-from app.convert.infrastructure.basic_pitch import event_notes
-from app.convert.infrastructure.ffmpeg_audio_decoder import AudioDecodeError, FfmpegAudioDecoder
-from app.convert.infrastructure.file_transcription_store import FileTranscriptionStore
+from app.pipeline.types import AudioBuffer, MidiNote, TranscriptionOptions, TranscriptionResult
+from app.tool.basic_pitch import event_notes
+from app.tool.decoder import AudioDecodeError, FfmpegAudioDecoder
+from app.result_store import FileTranscriptionStore
 from tests.support import api_client
 
 
@@ -48,12 +48,12 @@ class AudioAnalysisTest(unittest.TestCase):
         decoder.decode_region.return_value = AudioBuffer([0.1] * 500, 1000, 0.5)
         vocal = Mock()
         instrument = Mock()
-        vocal.from_audio.return_value = TranscriptionResult(120, 480, 500, (), "vocal")
+        vocal.execute.return_value = TranscriptionResult(120, 480, 500, (), "vocal")
         instrument.execute.return_value = TranscriptionResult(
             120, 480, 500, (MidiNote(60, 0, 480, 100), MidiNote(64, 0, 480, 100)), "poly")
         with tempfile.TemporaryDirectory() as folder:
             store = FileTranscriptionStore(Path(folder))
-            client = api_client(transcriber=vocal, store=store, decoder=decoder,
+            client = api_client(hti=vocal, store=store, decoder=decoder,
                                 basic_pitch=instrument, vocal_version="vocal-v1")
             fields = {"bpm": "120", "ppq": "480", "offsetMs": "1000", "durationMs": "500"}
             files = {"audio": ("clip.wav", b"audio", "audio/wav")}
@@ -62,7 +62,7 @@ class AudioAnalysisTest(unittest.TestCase):
             self.assertEqual(200, response.status_code)
             self.assertEqual([60, 64], [item["pitch"] for item in response.json()["midiNotes"]])
             decoder.decode_region.assert_called_once_with(b"audio", "clip.wav", 1000, 500)
-            vocal.from_audio.assert_not_called()
+            vocal.execute.assert_not_called()
             buffer, _ = instrument.execute.call_args.args
             self.assertEqual(0.5, buffer.duration_seconds)
             self.assertEqual([0.1] * 500, buffer.samples)
@@ -71,7 +71,7 @@ class AudioAnalysisTest(unittest.TestCase):
             self.assertEqual(200, response.status_code)
             self.assertEqual("vocal-v1", response.json()["engineVersion"])
             instrument.execute.assert_called_once()
-            vocal.from_audio.assert_called_once()
+            vocal.execute.assert_called_once()
             self.assertFalse(list(Path(folder).glob("*.json")))
 
 

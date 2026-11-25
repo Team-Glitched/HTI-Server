@@ -1,7 +1,7 @@
 """Bounded gain for quiet periodic humming; never normalize arbitrary noise."""
 from __future__ import annotations
 import numpy as np
-from app.convert.infrastructure.yin_pitch_extractor import YinPitchExtractor
+from app.tool.yin import YinPitchExtractor
 
 
 def _moving_mean_same(values: np.ndarray, window: int) -> np.ndarray:

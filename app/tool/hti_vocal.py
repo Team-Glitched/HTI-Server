@@ -1,11 +1,30 @@
+"""HTI vocal tool: the v4 network's frame pitch with its PESTO/YIN(/RMVPE/SOME) refinement, and
+``HtiVocal``, the pipeline's humming branch (pitch extractor + note builder)."""
 from __future__ import annotations
 
 import logging
 from pathlib import Path
-from app.convert.infrastructure.acoustic_pitch_refiner import (
-    default_pesto_checkpoint_path,
-    default_rmvpe_checkpoint_path,
-    default_some_checkpoint_path,
+
+import numpy as np
+
+from app.models.hti_vocal.config import TrainingConfig
+from app.models.hti_vocal.features import log_mel_spectrogram
+from app.models.hti_vocal.model import build_vocal_model
+from app.models.hti_vocal.octave_fusion import OctaveFusionConfig, apply_octave_fusion
+from app.models.hti_vocal.periodicity import centered_rms, yin_periodicity_track
+from app.models.hti_vocal.sequence_decoder import SequenceDecoderConfig, decode_sequence
+from app.models.hti_vocal.voicing_refiner import apply_voicing_refiner
+from app.models.hti_vocal.yin_track import centered_yin_track
+from app.pipeline.types import (
+    AudioBuffer,
+    PitchExtractor,
+    PitchFrame,
+    PitchTrack,
+    TranscriptionOptions,
+    TranscriptionResult,
+)
+from app.tool.device import torch_device
+from app.tool.hti_refinement import (
     absorb_approach_slides,
     calibrate_note_boundaries,
     calibrate_note_pitches_and_scoops,
@@ -15,31 +34,14 @@ from app.convert.infrastructure.acoustic_pitch_refiner import (
     detect_cue_agreement_rearticulations,
     estimate_dynamic_tuning_curve,
     extract_normalized_acoustic_tracks,
-    extract_pesto_track,
-    extract_rmvpe_track,
-    extract_some_track,
     refine_hybrid_acoustic,
     refine_low_register,
 )
-
-import numpy as np
-
-from app.convert.domain.models import AudioBuffer, PitchFrame, PitchTrack
-from app.convert.infrastructure.audio_enhancer import (
-    ENHANCEMENT_MODES,
-    EnhancerWeights,
-    enhance_audio,
-    warmup_gtcrn,
-)
-from app.models.hti_vocal.config import TrainingConfig
-from app.models.hti_vocal.features import log_mel_spectrogram
-from app.models.hti_vocal.model import build_vocal_model
-from app.models.hti_vocal.octave_fusion import OctaveFusionConfig, apply_octave_fusion
-from app.models.hti_vocal.periodicity import centered_rms, yin_periodicity_track
-from app.models.hti_vocal.sequence_decoder import SequenceDecoderConfig, decode_sequence
-from app.models.hti_vocal.voicing_refiner import apply_voicing_refiner
-from app.models.hti_vocal.yin_track import centered_yin_track
-from app.convert.infrastructure.torch_device import torch_device
+from app.tool.humming_input import normalize_quiet_humming
+from app.tool.notes import NoteBuilder
+from app.tool.pesto import default_pesto_checkpoint_path, extract_pesto_track
+from app.tool.rmvpe import default_rmvpe_checkpoint_path, extract_rmvpe_track
+from app.tool.some import default_some_checkpoint_path, extract_some_track
 
 LOGGER = logging.getLogger(__name__)
 # PESTO HCQT uses 2,048-sample reflect padding at 22,050 Hz (~93 ms).
@@ -55,7 +57,6 @@ class NeuralPitchExtractor:
     """Run the trained monophonic vocal model and its calibrated sequence decoder."""
 
     name = "hti-vocal-neural-v4"
-    enhancement_mode: str | None = None
 
     def __init__(self, checkpoint_path: str | Path, device: str = "auto", *,
                  hybrid_refinement: bool | None = None,
@@ -72,9 +73,7 @@ class NeuralPitchExtractor:
                  melodic_interval_refinement: bool | None = None,
                  note_boundary_calibration: bool | None = None,
                  note_level_calibration: bool | None = None,
-                 note_rearticulation_calibration: bool | None = None,
-                 enhancement_mode: str | None = None,
-                 enhancer_weights: EnhancerWeights = EnhancerWeights()) -> None:
+                 note_rearticulation_calibration: bool | None = None) -> None:
         self.absorb_approach_slides = absorb_approach_slides
         self.cue_agreement_rearticulation = cue_agreement_rearticulation
         self.consensus_voicing_rescue = consensus_voicing_rescue
@@ -90,8 +89,6 @@ class NeuralPitchExtractor:
         self.low_register_refinement = low_register_refinement
         self.use_rmvpe = use_rmvpe
         self.use_some = use_some
-        self.enhancement_mode = enhancement_mode
-        self.enhancer_weights = enhancer_weights
         try:
             import torch
         except ImportError as exc:
@@ -158,10 +155,7 @@ class NeuralPitchExtractor:
         self._warmup_hybrid_models()
 
     def _warmup_hybrid_models(self) -> None:
-        """Preload PESTO (and GTCRN enhancer when enabled) during startup."""
-        enh_mode = (self.enhancement_mode or "auto").strip().lower()
-        if enh_mode != "off":
-            warmup_gtcrn(self.enhancer_weights.gtcrn)
+        """Preload PESTO during startup."""
         hybrid_enabled = _resolve_flag(self.hybrid_refinement, True)
         pesto_ckpt = default_pesto_checkpoint_path()
         if not (hybrid_enabled and pesto_ckpt.is_file()):
@@ -181,13 +175,7 @@ class NeuralPitchExtractor:
         except Exception:
             LOGGER.warning("PESTO preload failed; hybrid warmup skipped", exc_info=True)
 
-    def extract(
-        self,
-        audio: AudioBuffer,
-        *,
-        min_note_seconds: float = 0.08,
-        enhance: str | None = None,
-    ) -> PitchTrack:
+    def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack:
         if audio.sample_rate != self.config.sample_rate:
             raise ValueError(
                 f"neural model expects {self.config.sample_rate} Hz audio, "
@@ -196,23 +184,7 @@ class NeuralPitchExtractor:
         samples = np.asarray(audio.samples, dtype=np.float32)
         if samples.ndim != 1:
             raise ValueError("pitch extractor expects mono audio")
-        eff_enhance = (enhance if enhance is not None else self.enhancement_mode or "auto").strip().lower()
-        if eff_enhance not in ENHANCEMENT_MODES:
-            raise ValueError(
-                f"enhance must be one of {sorted(ENHANCEMENT_MODES)}, received {eff_enhance!r}"
-            )
-        enhancement_applied = "none"
-        if eff_enhance != "off":
-            try:
-                enh_report = enhance_audio(
-                    samples, audio.sample_rate, mode=eff_enhance, weights=self.enhancer_weights
-                )
-                samples = enh_report.samples
-                enhancement_applied = enh_report.applied
-            except Exception:
-                LOGGER.warning("Audio enhancement failed; using original audio", exc_info=True)
         if self.normalize_quiet_input:
-            from app.convert.infrastructure.humming_input import normalize_quiet_humming
             samples = normalize_quiet_humming(samples, audio.sample_rate)
         features = log_mel_spectrogram(samples, self.config)
         tensor = self._torch.from_numpy(features).unsqueeze(0).to(self.device)
@@ -426,13 +398,11 @@ class NeuralPitchExtractor:
 
             frames = self._frames(pitch, voiced, voicing_probability, rms, onset)
             if can_run_hybrid and (boundary_enabled or note_level_enabled or reart_cal_enabled):
-                from app.convert.application.transcribe import TranscribeAudio
-
-                prov_segs = TranscribeAudio._segment(
+                prov_segs = NoteBuilder.segment(
                     frames, audio.duration_seconds, min_note_seconds, preserve_short_repeats=True
                 )
                 working_notes = [
-                    (round(TranscribeAudio._core_pitch(seg.pitches)), seg.start_seconds, seg.end_seconds)
+                    (round(NoteBuilder.core_pitch(seg.pitches)), seg.start_seconds, seg.end_seconds)
                     for seg in prov_segs
                 ]
                 if working_notes:
@@ -540,7 +510,6 @@ class NeuralPitchExtractor:
             calibrated_note_ends=calibrated_ends,
             calibrated_notes=calibrated_notes,
             calibrated_min_note_seconds=calibrated_min_note,
-            enhancement_applied=enhancement_applied,
         )
 
     def _frames(self, pitch, voiced, voicing_probability, rms, onset) -> tuple[PitchFrame, ...]:
@@ -561,13 +530,11 @@ class NeuralPitchExtractor:
                        duration_seconds: float) -> None:
         # The slide test is defined on notes, so segment once provisionally with the same
         # segmenter the service uses, then fold slides back into the frame track.
-        from app.convert.application.transcribe import TranscribeAudio
-
-        segments = TranscribeAudio._segment(
+        segments = NoteBuilder.segment(
             self._frames(pitch, voiced, voicing_probability, rms, onset), duration_seconds, 0.08
         )
         notes = [
-            (round(TranscribeAudio._core_pitch(seg.pitches)), seg.start_seconds, seg.end_seconds)
+            (round(NoteBuilder.core_pitch(seg.pitches)), seg.start_seconds, seg.end_seconds)
             for seg in segments
         ]
         absorb_approach_slides(
@@ -597,3 +564,19 @@ class NeuralPitchExtractor:
                         onset[index] = True
                 unvoiced_run = 0
         return onset
+
+
+class HtiVocal:
+    """The humming branch: frame pitch from the extractor (v4, or YIN), then MIDI notes."""
+
+    def __init__(self, extractor: PitchExtractor, notes: NoteBuilder) -> None:
+        self.extractor = extractor
+        self.notes = notes
+
+    @property
+    def name(self) -> str:
+        return self.extractor.name
+
+    def execute(self, audio: AudioBuffer, options: TranscriptionOptions) -> TranscriptionResult:
+        track = self.extractor.extract(audio, min_note_seconds=options.min_note_ms / 1_000)
+        return self.notes.build(track, options)

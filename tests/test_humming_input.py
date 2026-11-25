@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from app.convert.infrastructure.humming_input import _moving_mean_same, normalize_quiet_humming
+from app.tool.humming_input import _moving_mean_same, normalize_quiet_humming
 
 class QuietHummingTests(unittest.TestCase):
     def tone(self, amplitude, seconds=1):

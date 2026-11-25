@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, fields
 import os
 from pathlib import Path
 
-from app.convert.infrastructure.torch_device import DEVICES
+from app.tool.device import DEVICES
 from app.models.hti_vocal import V4_CHECKPOINT
 
 DEFAULT_MODEL_PATH = V4_CHECKPOINT

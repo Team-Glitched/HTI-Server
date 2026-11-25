@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 import numpy as np
-from app.convert.infrastructure.acoustic_pitch_refiner import (
+from app.tool.hti_refinement import (
     _bounded_pitch_runs,
     _calibrate_melodic_plateaus,
     _infer_note_diatonic_scale,
@@ -10,25 +10,22 @@ from app.convert.infrastructure.acoustic_pitch_refiner import (
     calibrate_note_boundaries,
     calibrate_note_pitches_and_scoops,
     calibrate_note_rearticulations_and_legato,
-    default_pesto_checkpoint_path,
-    default_rmvpe_checkpoint_path,
-    default_some_checkpoint_path,
     detect_acoustic_rearticulations,
     estimate_dynamic_tuning_curve,
     estimate_tuning_offset,
-    extract_pesto_track,
-    extract_rmvpe_track,
-    extract_some_track,
     fuse_acoustic_estimators,
     quantize_low_register_plateaus,
     refine_hybrid_acoustic,
     refine_low_register,
     viterbi_decode_pitch_contour,
 )
+from app.tool.pesto import default_pesto_checkpoint_path, extract_pesto_track
+from app.tool.rmvpe import default_rmvpe_checkpoint_path, extract_rmvpe_track
+from app.tool.some import default_some_checkpoint_path, extract_some_track
 
 class AcousticRefinerTests(unittest.TestCase):
     def test_low_pitch_decoder_uses_corroborated_shallow_rearticulation(self):
-        import app.convert.infrastructure.acoustic_pitch_refiner as refiner
+        import app.tool.hti_refinement as refiner
 
         n = 48
         rms = np.full(n, 0.05, dtype=np.float32)
@@ -603,7 +600,7 @@ class ConsensusVoicingRescueTests(unittest.TestCase):
     """Opt-in rescue of quiet notes the v4 voicing head and PESTO both miss."""
 
     def _tracks(self, n, yin=None, rmvpe=None, some=None, pesto=None):
-        from app.convert.infrastructure.acoustic_pitch_refiner import _consensus_pitch_track
+        from app.tool.hti_refinement import _consensus_pitch_track
 
         def track(value, confidence):
             if value is None:
@@ -619,7 +616,7 @@ class ConsensusVoicingRescueTests(unittest.TestCase):
         )
 
     def test_quiet_tail_note_is_voiced_when_two_trackers_agree(self):
-        from app.convert.infrastructure.acoustic_pitch_refiner import _rescue_consensus_voicing
+        from app.tool.hti_refinement import _rescue_consensus_voicing
 
         n, midi_min = 60, 24
         result = np.full(n, 43 - midi_min, dtype=int)
@@ -636,7 +633,7 @@ class ConsensusVoicingRescueTests(unittest.TestCase):
         np.testing.assert_array_equal(result[5:30] + midi_min, 43)  # existing frames untouched
 
     def test_single_tracker_or_brief_agreement_is_not_rescued(self):
-        from app.convert.infrastructure.acoustic_pitch_refiner import _rescue_consensus_voicing
+        from app.tool.hti_refinement import _rescue_consensus_voicing
 
         n, midi_min = 40, 24
         rms = np.full(n, 0.05, dtype=np.float32)
@@ -653,7 +650,7 @@ class ConsensusVoicingRescueTests(unittest.TestCase):
         self.assertFalse(detected.any())
 
     def test_bridged_gap_keeps_the_boundary_between_neighbouring_notes(self):
-        from app.convert.infrastructure.acoustic_pitch_refiner import _rescue_consensus_voicing
+        from app.tool.hti_refinement import _rescue_consensus_voicing
 
         n, midi_min = 60, 24
         consensus = self._tracks(n, yin=np.full(n, 55.0), rmvpe=np.full(n, 55.0))
@@ -671,7 +668,7 @@ class ConsensusVoicingRescueTests(unittest.TestCase):
             self.assertEqual(bool(forced[26:35].any()), expect_onset)
 
     def test_anchor_restores_steady_note_moved_a_full_semitone(self):
-        from app.convert.infrastructure.acoustic_pitch_refiner import _anchor_plateaus_to_measured_pitch
+        from app.tool.hti_refinement import _anchor_plateaus_to_measured_pitch
 
         n, midi_min = 80, 24
         detected = np.ones(n, dtype=bool)
@@ -704,7 +701,7 @@ class ApproachSlideTests(unittest.TestCase):
     HOP = 256 / 22050
 
     def _run(self, first, second, notes=None):
-        from app.convert.infrastructure.acoustic_pitch_refiner import absorb_approach_slides
+        from app.tool.hti_refinement import absorb_approach_slides
 
         midi_min = 24
         consensus = np.r_[first, second].astype(np.float32)
@@ -732,7 +729,7 @@ class ApproachSlideTests(unittest.TestCase):
         self.assertTrue(onset[n1])
 
     def test_consecutive_candidates_are_not_chained(self):
-        from app.convert.infrastructure.acoustic_pitch_refiner import absorb_approach_slides
+        from app.tool.hti_refinement import absorb_approach_slides
 
         midi_min = 24
         consensus = np.r_[np.linspace(53.6, 54.6, 14), np.linspace(54.6, 55.6, 14), np.full(30, 56.0)].astype(np.float32)
@@ -745,7 +742,7 @@ class ApproachSlideTests(unittest.TestCase):
         np.testing.assert_array_equal(pitch, before)
 
     def test_rescue_does_not_create_short_standalone_notes(self):
-        from app.convert.infrastructure.acoustic_pitch_refiner import _rescue_consensus_voicing
+        from app.tool.hti_refinement import _rescue_consensus_voicing
 
         n, midi_min = 60, 24
         consensus = np.full(n, np.nan, dtype=np.float32)
@@ -772,7 +769,7 @@ class CueAgreementRearticulationTests(unittest.TestCase):
         return pitch, voiced, onsets, rms, probability, bounds, at
 
     def _detect(self, pitch, voiced, onsets, rms, probability, bounds):
-        from app.convert.infrastructure.acoustic_pitch_refiner import detect_cue_agreement_rearticulations
+        from app.tool.hti_refinement import detect_cue_agreement_rearticulations
 
         return detect_cue_agreement_rearticulations(pitch, voiced, onsets, rms, probability, bounds)
 
@@ -821,13 +818,13 @@ class CueAgreementRearticulationTests(unittest.TestCase):
 
     def test_option_is_off_by_default(self):
         import inspect
-        from app.convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
+        from app.tool.hti_vocal import NeuralPitchExtractor
 
         params = inspect.signature(NeuralPitchExtractor.__init__).parameters
         self.assertIsNone(params["cue_agreement_rearticulation"].default)
 
     def test_interior_dual_cue_splits_steady_plateau_without_edge_splits(self):
-        from app.convert.infrastructure.acoustic_pitch_refiner import detect_cue_agreement_rearticulations
+        from app.tool.hti_refinement import detect_cue_agreement_rearticulations
 
         pitch, voiced, onsets, rms, probability, bounds, at = self._signals(n=80, at=40)
         # Dual-cue without SOME boundary: strong onset peak (>=0.54) + RMS valley <= 0.79
@@ -845,7 +842,7 @@ class CueAgreementRearticulationTests(unittest.TestCase):
 
 class AppReadyRefinerSafetyTests(unittest.TestCase):
     def test_subharmonic_guard_in_fusion_and_low_register_decoder(self):
-        from app.convert.infrastructure.acoustic_pitch_refiner import (
+        from app.tool.hti_refinement import (
             _decode_low_register_run,
             fuse_acoustic_estimators,
         )
@@ -943,7 +940,7 @@ class AppReadyRefinerSafetyTests(unittest.TestCase):
         self.assertFalse(np.any(det[80:88]))
 
     def test_multi_tracker_rescue_extends_short_quiet_tails_only_with_three_trackers(self):
-        from app.convert.infrastructure.acoustic_pitch_refiner import (
+        from app.tool.hti_refinement import (
             _rescue_consensus_voicing,
             _tracker_agreement_counts,
         )
@@ -985,8 +982,8 @@ class AppReadyRefinerSafetyTests(unittest.TestCase):
         from pathlib import Path
         from types import SimpleNamespace
         import torch
-        import app.convert.infrastructure.neural_pitch_extractor as npe
-        from app.convert.domain.models import AudioBuffer
+        import app.tool.hti_vocal as npe
+        from app.pipeline.types import AudioBuffer
 
         n_frames = 32
         dummy_logits = (
@@ -1143,7 +1140,7 @@ class AppReadyRefinerSafetyTests(unittest.TestCase):
         self.assertTrue(np.all(decoded[54:70] == 62))     # flat 61.22 snapped to G-major D4 (62) via adj_match + tonic
 
     def test_low_register_pesto_harmonic_guard_and_deep_bass_yin_rmvpe_rescue(self):
-        from app.convert.infrastructure.acoustic_pitch_refiner import _decode_low_register_run
+        from app.tool.hti_refinement import _decode_low_register_run
 
         n, midi_min = 24, 24
         pesto = np.full(n, 48.2, dtype=np.float32)  # +12 2nd harmonic jump
@@ -1185,7 +1182,7 @@ class AppReadyRefinerSafetyTests(unittest.TestCase):
         np.testing.assert_array_equal(p_out[25:35] + mmin, np.full(10, 38))
 
     def test_cue_rearticulation_uses_neural_voicing_dip_cue(self):
-        from app.convert.infrastructure.acoustic_pitch_refiner import detect_cue_agreement_rearticulations
+        from app.tool.hti_refinement import detect_cue_agreement_rearticulations
 
         n = 60
         pitch = np.full(n, 31, dtype=int)
@@ -1308,7 +1305,7 @@ class AppReadyRefinerSafetyTests(unittest.TestCase):
         self.assertTrue(np.all(decoded_b[46:] == 43))
 
     def test_causal_cue_rearticulation_guards_scoops_and_detects_flux_repeats(self):
-        from app.convert.infrastructure.acoustic_pitch_refiner import detect_cue_agreement_rearticulations
+        from app.tool.hti_refinement import detect_cue_agreement_rearticulations
 
         # (a) False internal split inside a phrase-head upward glissando scoop (>= 0.95 st rise) is suppressed
         n = 40
@@ -1766,8 +1763,8 @@ class AppReadyRefinerSafetyTests(unittest.TestCase):
     def test_neural_pitch_extractor_skips_hybrid_under_93ms_and_falls_back_on_refiner_error(self) -> None:
         from pathlib import Path
         import torch
-        import app.convert.infrastructure.neural_pitch_extractor as npe
-        from app.convert.domain.models import AudioBuffer
+        import app.tool.hti_vocal as npe
+        from app.pipeline.types import AudioBuffer
 
         ext = npe.NeuralPitchExtractor.__new__(npe.NeuralPitchExtractor)
         ext._torch = torch

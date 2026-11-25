@@ -6,7 +6,7 @@ import numpy as np
 
 from app.models.hti_vocal.config import TrainingConfig
 from app.models.hti_vocal.periodicity import batched_cmnd, centered_frame_matrix
-from app.convert.infrastructure.yin_pitch_extractor import YinPitchExtractor
+from app.tool.yin import YinPitchExtractor
 
 
 def centered_yin_track(

@@ -1,7 +1,8 @@
+"""Data passed between pipeline stages, and the contracts the stages' tools fulfil."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any, Protocol, Sequence
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,6 @@ class PitchTrack:
     calibrated_note_ends: tuple[float, ...] | None = None
     calibrated_notes: tuple[tuple[int, float, float], ...] | None = None
     calibrated_min_note_seconds: float | None = None
-    enhancement_applied: str | None = None
 
 
 _VALID_ENHANCE_MODES = frozenset({"auto", "off", "denoise", "vocal", "speaker"})
@@ -122,4 +122,26 @@ class TranscriptionResult:
             "midiNotes": [note.as_dict() for note in self.midi_notes],
             "diagnostics": diagnostics,
         }
+
+
+class AudioDecoder(Protocol):
+    def decode(self, content: bytes, filename: str | None) -> AudioBuffer: ...
+
+    def decode_region(
+        self, content: bytes, filename: str | None, offset_ms: int, duration_ms: int
+    ) -> AudioBuffer: ...
+
+
+class PitchExtractor(Protocol):
+    """Frame pitch of monophonic audio: the HTI v4 network, or YIN."""
+
+    name: str
+
+    def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack: ...
+
+
+class Transcriber(Protocol):
+    """A processing tool the pipeline branches to: audio in, MIDI notes out."""
+
+    def execute(self, audio: AudioBuffer, options: TranscriptionOptions) -> TranscriptionResult: ...
 

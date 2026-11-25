@@ -23,12 +23,22 @@ AI 서버다. 제품 UI는 제공하지 않으며 HTTP API로만 사용한다. �
 | `app/main.py` | 진입점(`uvicorn app.main:app`). 환경변수 설정을 불러오고, 모델을 불러온 뒤 FastAPI 앱·CORS를 만들고 라우터를 등록한다 |
 | `app/load_env.py` | 서비스가 읽는 모든 환경변수(`HTI_*`)를 한 번에 읽고 검증해 `Settings`로 돌려준다. 다른 모듈은 환경변수를 읽지 않는다 |
 | `app/router.py` | 라우팅 정의: 요청 검증, 변환 호출, 응답 형식 |
-| `app/model_manager.py` | `ModelManager`: 설정대로 모델과 변환 구성요소(추출기, 디코더, Basic Pitch 워커 풀, 동시 처리 수, 결과 저장소)를 불러와 라우터에 제공하고 종료 시 정리한다 |
-| `app/convert/` | 변환 처리: 도메인 타입(`domain/`), 변환 흐름·AUTO 분기(`application/`), 디코딩·음높이 추출·보정·전처리·Basic Pitch 워커 풀·동시 처리 계산·결과 저장(`infrastructure/`) |
+| `app/model_manager.py` | `ModelManager`: 설정대로 tool을 불러와 파이프라인을 조립하고, 결과 저장소·동시 처리 수와 함께 라우터에 제공하며 종료 시 정리한다 |
+| `app/pipeline/` | 변환 파이프라인 조립(`pipeline.py`)과 단계 사이에 오가는 타입·tool 계약(`types.py`). 처리는 하지 않고 tool을 순서대로 부른다 |
+| `app/tool/` | 파이프라인이 조립하는 도구. 모델마다 하나씩 따로 쓸 수 있는 모듈: `decoder`(ffmpeg), `denoiser`(GTCRN·HDemucs·Conv-TasNet), `model_selector`(보컬/악기 판정), `hti_vocal`(v4 음높이 + `HtiVocal` 허밍 분기), `hti_refinement`(v4 보정), `pesto`·`rmvpe`·`some`·`yin`(음높이 측정기), `basic_pitch`(악기 워커 풀), `notes`(음높이 → MIDI 노트), `humming_input`, `device` |
 | `app/models/` | 모델 코드와 그 가중치(`<모델>/weights/`): HTI v4 신경망(`hti_vocal/`, 운영 체크포인트 `weights/humtrans-max-v4-factorized/vocal-v4-final.pt` = `V4_CHECKPOINT`), GTCRN·PESTO, RMVPE·SOME(가중치는 선택), Basic Pitch 워커와 설치 스크립트(`basic_pitch/`) |
+| `app/capacity.py`, `app/result_store.py` | 서버 운영: 시작 시 동시 처리 수 계산, 변환 결과 JSON 저장·조회 |
 | `tests/`, `docs/` | 테스트, 설계·운영 문서 |
 
-의존 방향은 `main` → `load_env`·`model_manager`·`router` → `convert` → `models`다.
+파이프라인은 다음 순서로 동작한다. 잡음 제거 이후의 모든 단계(모델 선택과 두 처리 분기)는 잡음을
+제거한 오디오를 쓴다.
+
+```
+디코딩(tool.decoder) → 잡음 제거(tool.denoiser, enhance) → 모델 선택(tool.model_selector, soundKind)
+  → 처리: HTI(tool.hti_vocal: v4 + 보정 → tool.notes) | 악기(tool.basic_pitch) → 결과 JSON
+```
+
+의존 방향은 `main` → `load_env`·`model_manager`·`router` → `pipeline` → `tool` → `models`다.
 변환 결과 JSON은 실행 중 `data/transcriptions/`에 저장된다(저장소에는 없으며 시작 시 생성).
 
 ## 실행

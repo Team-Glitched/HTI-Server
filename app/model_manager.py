@@ -1,21 +1,23 @@
-"""Loads the models and conversion components from the settings, holds them for the routes, and
-releases them on shutdown."""
+"""Loads the tools from the settings, assembles the conversion pipeline, holds what the routes use,
+and releases it on shutdown."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
 import logging
 
-from app.convert.application.ports import PitchExtractor
-from app.convert.application.transcribe import TranscribeAudio
-from app.convert.infrastructure.audio_enhancer import EnhancerWeights
-from app.convert.infrastructure.basic_pitch import BasicPitchTranscriber, bundled_cuda_library_dirs
-from app.convert.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
-from app.convert.infrastructure.file_transcription_store import FileTranscriptionStore
-from app.convert.infrastructure.inference_capacity import plan_capacity
-from app.convert.infrastructure.torch_device import select_torch_device
-from app.convert.infrastructure.yin_pitch_extractor import YinPitchExtractor
+from app.capacity import plan_capacity
 from app.load_env import Settings
+from app.pipeline.pipeline import ConversionPipeline
+from app.pipeline.types import PitchExtractor
+from app.result_store import FileTranscriptionStore
+from app.tool.basic_pitch import BasicPitchTranscriber, bundled_cuda_library_dirs
+from app.tool.decoder import FfmpegAudioDecoder
+from app.tool.denoiser import Denoiser, EnhancerWeights
+from app.tool.device import select_torch_device
+from app.tool.hti_vocal import HtiVocal
+from app.tool.notes import NoteBuilder
+from app.tool.yin import YinPitchExtractor
 
 LOGGER = logging.getLogger(__name__)
 
@@ -25,19 +27,12 @@ def build_pitch_extractor(settings: Settings) -> PitchExtractor:
     if settings.pitch_engine == "yin":
         return YinPitchExtractor()
     try:
-        from app.convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
+        from app.tool.hti_vocal import NeuralPitchExtractor
 
         select_torch_device(settings.device)
-        defaults = EnhancerWeights()
         return NeuralPitchExtractor(
             settings.model_path,
             normalize_quiet_input=settings.normalize_quiet_input,
-            enhancement_mode=settings.enhancement_mode,
-            enhancer_weights=EnhancerWeights(
-                gtcrn=settings.gtcrn_model_path or defaults.gtcrn,
-                hdemucs=settings.hdemucs_model_path or defaults.hdemucs,
-                convtasnet=settings.convtasnet_model_path or defaults.convtasnet,
-            ),
             **settings.refinement.as_kwargs(),
         )
     except Exception as exc:
@@ -50,38 +45,52 @@ def build_pitch_extractor(settings: Settings) -> PitchExtractor:
         return YinPitchExtractor()
 
 
+def build_denoiser(settings: Settings) -> Denoiser:
+    defaults = EnhancerWeights()
+    weights = EnhancerWeights(
+        gtcrn=settings.gtcrn_model_path or defaults.gtcrn,
+        hdemucs=settings.hdemucs_model_path or defaults.hdemucs,
+        convtasnet=settings.convtasnet_model_path or defaults.convtasnet,
+    )
+    return Denoiser(weights, default_mode=settings.enhancement_mode)
+
+
 @dataclass
 class ModelManager:
     """What the routes use. ``concurrency`` equals the Basic Pitch pool size; ``runtime`` is the
     startup capacity plan reported by /health."""
 
-    transcriber: TranscribeAudio
+    pipeline: ConversionPipeline
     store: FileTranscriptionStore
     engine_name: str = "unknown"
-    decoder: FfmpegAudioDecoder | None = None
-    basic_pitch: BasicPitchTranscriber | None = None
     vocal_version: str | None = None
     concurrency: int = 1
     runtime: dict | None = None
 
     @classmethod
     def load(cls, settings: Settings) -> ModelManager:
-        """Load every model before the first request: the vocal model, GTCRN and PESTO (the
-        extractor warms them up) and the warmed Basic Pitch workers the capacity plan starts."""
-        decoder = FfmpegAudioDecoder()
+        """Load every tool before the first request: the vocal model and PESTO (warmed by the
+        extractor), GTCRN (warmed by the denoiser) and the warmed Basic Pitch workers the capacity
+        plan starts."""
         extractor = build_pitch_extractor(settings)
-        transcriber = TranscribeAudio(
-            decoder, extractor, preserve_short_repeats=settings.preserve_short_repeats
-        )
+        denoiser = build_denoiser(settings)
+        denoiser.warmup()
         device = getattr(extractor, "device", "cpu")
         basic_pitch = BasicPitchTranscriber(
             settings.basic_pitch_python,
             device=device,
             library_dirs=bundled_cuda_library_dirs() if device == "cuda" else (),
         )
+        decoder = FfmpegAudioDecoder()
+        pipeline = ConversionPipeline(
+            decoder=decoder,
+            denoiser=denoiser,
+            hti=HtiVocal(extractor, NoteBuilder(preserve_short_repeats=settings.preserve_short_repeats)),
+            basic_pitch=basic_pitch,
+        )
         try:
             plan = plan_capacity(
-                transcriber,
+                pipeline,
                 basic_pitch,
                 device,
                 decoder.sample_rate,
@@ -95,11 +104,9 @@ class ModelManager:
         checkpoint = getattr(extractor, "checkpoint_path", None)
         digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()[:12] if checkpoint else None
         return cls(
-            transcriber=transcriber,
+            pipeline=pipeline,
             store=FileTranscriptionStore(settings.transcriptions_dir),
             engine_name=extractor.name,
-            decoder=decoder,
-            basic_pitch=basic_pitch,
             vocal_version=f"{extractor.name}-{digest}" if digest else extractor.name,
             concurrency=plan.concurrency,
             runtime={**plan.as_dict(), "basicPitchProviders": basic_pitch.providers},
@@ -107,5 +114,5 @@ class ModelManager:
 
     def close(self) -> None:
         """Stop the Basic Pitch workers."""
-        if self.basic_pitch is not None:
-            self.basic_pitch.close()
+        if isinstance(self.pipeline.basic_pitch, BasicPitchTranscriber):
+            self.pipeline.basic_pitch.close()

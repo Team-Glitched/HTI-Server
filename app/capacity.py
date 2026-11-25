@@ -18,7 +18,7 @@ import resource
 
 import numpy as np
 
-from app.convert.domain.models import AudioBuffer, TranscriptionOptions
+from app.pipeline.types import AudioBuffer, TranscriptionOptions
 
 LOGGER = logging.getLogger(__name__)
 MIB = 1024 * 1024
@@ -131,7 +131,7 @@ def _cgroup_memory_mib() -> tuple[float, float]:
 
 
 def plan_capacity(
-    transcriber,
+    pipeline,
     basic_pitch,
     device: str,
     sample_rate: int,
@@ -153,12 +153,13 @@ def plan_capacity(
         free, total = torch.cuda.mem_get_info()
         return Usage((total - free) / MIB, _cgroup_memory_mib()[1])
 
-    # One request at the longest input, with GTCRN forced on so the enhancement path is counted.
+    # One humming request at the longest input through the pipeline, with GTCRN forced on so the
+    # noise-removal stage is counted.
     torch.cuda.synchronize()
     allocated = torch.cuda.memory_allocated()
     torch.cuda.reset_peak_memory_stats()
     peak_rss_before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
-    transcriber.from_audio(worst_case_humming(sample_rate), TranscriptionOptions(enhance="denoise"))
+    pipeline.run(worst_case_humming(sample_rate), TranscriptionOptions(enhance="denoise"), "HUMMING")
     torch.cuda.synchronize()
     request = Usage(
         (torch.cuda.max_memory_allocated() - allocated) / MIB,

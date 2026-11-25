@@ -1,4 +1,5 @@
-"""Optional adaptive denoising, vocal separation, and speaker separation before pitch tracking."""
+"""Noise removal before model selection: adaptive GTCRN denoising, HDemucs vocal separation and
+Conv-TasNet speaker separation (``enhance`` modes), and ``Denoiser``, the pipeline's tool."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -11,8 +12,9 @@ import threading
 import numpy as np
 from scipy.signal import resample_poly
 
-from app.convert.infrastructure.torch_device import torch_device
 from app.models import weights_path
+from app.pipeline.types import AudioBuffer
+from app.tool.device import torch_device
 
 LOGGER = logging.getLogger(__name__)
 ENHANCEMENT_MODES = frozenset({"auto", "off", "denoise", "vocal", "speaker"})
@@ -485,3 +487,38 @@ def enhance_audio(
         snr_db=stats["snr_db"],
         noise_ratio=stats["noise_ratio"],
     )
+
+
+@dataclass(frozen=True)
+class Denoised:
+    audio: AudioBuffer
+    # The backend that ran ("none", "gtcrn", "hdemucs+gtcrn", ...), reported as diagnostics.enhancement.
+    applied: str
+
+
+class Denoiser:
+    """The pipeline's noise-removal stage. A failure keeps the original audio."""
+
+    def __init__(self, weights: EnhancerWeights = EnhancerWeights(), default_mode: str | None = None) -> None:
+        self.weights = weights
+        self.default_mode = default_mode or "auto"
+
+    def warmup(self) -> None:
+        """Load GTCRN before the first request, unless enhancement is off by default."""
+        if self.default_mode.strip().lower() != "off":
+            warmup_gtcrn(self.weights.gtcrn)
+
+    def run(self, audio: AudioBuffer, mode: str | None = None) -> Denoised:
+        mode = (mode or self.default_mode).strip().lower()
+        if mode not in ENHANCEMENT_MODES:
+            raise ValueError(f"enhance must be one of {sorted(ENHANCEMENT_MODES)}, received {mode!r}")
+        if mode == "off":
+            return Denoised(audio, "none")
+        try:
+            report = enhance_audio(audio.samples, audio.sample_rate, mode=mode, weights=self.weights)
+        except Exception:
+            LOGGER.warning("Audio enhancement failed; using original audio", exc_info=True)
+            return Denoised(audio, "none")
+        if report.applied == "none":
+            return Denoised(audio, "none")
+        return Denoised(AudioBuffer(report.samples, audio.sample_rate, audio.duration_seconds), report.applied)

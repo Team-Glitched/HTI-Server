@@ -8,19 +8,25 @@ from pathlib import Path
 
 import numpy as np
 
-from app.convert.application.transcribe import TranscribeAudio
-from app.convert.domain.models import MidiNote, TranscriptionResult
-from app.convert.infrastructure.ffmpeg_audio_decoder import FfmpegAudioDecoder
-from app.convert.infrastructure.file_transcription_store import FileTranscriptionStore
-from app.convert.infrastructure.neural_pitch_extractor import NeuralPitchExtractor
 from app.load_env import DEFAULT_MODEL_PATH, load_env
 from app.model_manager import build_pitch_extractor
 from app.models.hti_vocal import V4_CHECKPOINT
+from app.pipeline.types import AudioBuffer, MidiNote, TranscriptionResult
+from app.result_store import FileTranscriptionStore
+from app.tool.decoder import FfmpegAudioDecoder
+from app.tool.denoiser import Denoiser
+from app.tool.hti_vocal import HtiVocal, NeuralPitchExtractor
+from app.tool.notes import NoteBuilder
 from tests.support import api_client
 
 
+class FakeDecoder:
+    def decode(self, content, filename):
+        return AudioBuffer([0.0] * 500, 1_000, 0.5)
+
+
 class FakeTranscriber:
-    def execute(self, content, filename, options):
+    def execute(self, audio, options):
         return TranscriptionResult(
             bpm=options.bpm,
             ppq=options.ppq,
@@ -35,7 +41,8 @@ class ApiTest(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         root = Path(self.temporary.name)
         self.client = api_client(
-            transcriber=FakeTranscriber(),
+            decoder=FakeDecoder(),
+            hti=FakeTranscriber(),
             store=FileTranscriptionStore(root / "results"),
             engine_name="fake",
         )
@@ -109,7 +116,9 @@ class ApiTest(unittest.TestCase):
 
         extractor = NeuralPitchExtractor(ckpt, device="cpu", use_rmvpe=False, use_some=False)
         client = api_client(
-            transcriber=TranscribeAudio(FfmpegAudioDecoder(), extractor),
+            decoder=FfmpegAudioDecoder(),
+            denoiser=Denoiser(),
+            hti=HtiVocal(extractor, NoteBuilder()),
             store=FileTranscriptionStore(Path(self.temporary.name) / "real_results"),
             engine_name=extractor.name,
         )
@@ -143,7 +152,7 @@ class ApiTest(unittest.TestCase):
     def test_build_pitch_extractor_respects_hti_model_path_and_yin_fallback(self) -> None:
         override = Path(self.temporary.name) / "vocal-v4-multicorpus.pt"
         override.write_bytes(b"stub")
-        target = "app.convert.infrastructure.neural_pitch_extractor.NeuralPitchExtractor"
+        target = "app.tool.hti_vocal.NeuralPitchExtractor"
         with patch(target) as mock_extractor:
             build_pitch_extractor(load_env({"HTI_MODEL_PATH": str(override), "HTI_PITCH_ENGINE": "neural"}))
             mock_extractor.assert_called_once()

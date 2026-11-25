@@ -1,10 +1,10 @@
+"""Pitch track → MIDI notes: note segmentation, calibration and tick alignment."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from statistics import median
 
-from app.convert.application.ports import AudioDecoder, PitchExtractor
-from app.convert.domain.models import AudioBuffer, MidiNote, PitchFrame, TranscriptionOptions, TranscriptionResult
+from app.pipeline.types import MidiNote, PitchFrame, PitchTrack, TranscriptionOptions, TranscriptionResult
 
 
 @dataclass
@@ -22,45 +22,14 @@ class _RawSegment:
     onset: bool = False
 
 
-class TranscribeAudio:
+class NoteBuilder:
     """Turn a monophonic pitch track into the JSON note contract used by adlips."""
 
-    def __init__(
-        self,
-        decoder: AudioDecoder,
-        pitch_extractor: PitchExtractor,
-        *,
-        preserve_short_repeats: bool | None = None,
-    ) -> None:
-        self._decoder = decoder
-        self._pitch_extractor = pitch_extractor
+    def __init__(self, *, preserve_short_repeats: bool | None = None) -> None:
         self._preserve_short_repeats = preserve_short_repeats
 
-    def execute(
-        self,
-        content: bytes,
-        filename: str | None,
-        options: TranscriptionOptions,
-    ) -> TranscriptionResult:
-        if not content:
-            raise ValueError("audio file is empty")
-        return self.from_audio(self._decoder.decode(content, filename), options)
-
-    def from_audio(self, audio: AudioBuffer, options: TranscriptionOptions) -> TranscriptionResult:
+    def build(self, track: PitchTrack, options: TranscriptionOptions) -> TranscriptionResult:
         min_note_seconds = options.min_note_ms / 1_000
-        try:
-            track = self._pitch_extractor.extract(
-                audio,
-                min_note_seconds=min_note_seconds,
-                enhance=options.enhance,
-            )
-        except TypeError:
-            try:
-                track = self._pitch_extractor.extract(
-                    audio, min_note_seconds=min_note_seconds
-                )
-            except TypeError:
-                track = self._pitch_extractor.extract(audio)
         calibration_matches_min_note = (
             track.calibrated_min_note_seconds is None
             or abs(track.calibrated_min_note_seconds - min_note_seconds) <= 1e-4
@@ -78,7 +47,7 @@ class TranscribeAudio:
                 e_val = max(s_val + min_note_seconds, min(upper, float(end_seconds)))
                 segments.append(_Segment(s_val, e_val, [float(pitch_int)]))
         else:
-            segments = self._segment(
+            segments = self.segment(
                 track.frames,
                 track.duration_seconds,
                 min_note_seconds,
@@ -104,11 +73,10 @@ class TranscribeAudio:
             duration_ms=round(track.duration_seconds * 1_000),
             midi_notes=notes,
             engine=track.engine,
-            enhancement_applied=track.enhancement_applied,
         )
 
     @staticmethod
-    def _segment(
+    def segment(
         frames: tuple[PitchFrame, ...],
         duration_seconds: float,
         min_note_seconds: float,
@@ -162,11 +130,11 @@ class TranscribeAudio:
             gap_started = None
 
         finish(gap_started if gap_started is not None else duration_seconds)
-        groups = TranscribeAudio._group_contiguous_segments(raw, max_unvoiced_gap)
+        groups = NoteBuilder._group_contiguous_segments(raw, max_unvoiced_gap)
         segments: list[_Segment] = []
         for group in groups:
-            TranscribeAudio._absorb_short_fragments(group, min_note_seconds)
-            merged = TranscribeAudio._merge_unarticulated_segments(
+            NoteBuilder._absorb_short_fragments(group, min_note_seconds)
+            merged = NoteBuilder._merge_unarticulated_segments(
                 group, preserve_short_repeats=preserve_repeats
             )
             for seg in merged:
@@ -227,7 +195,7 @@ class TranscribeAudio:
                 break
 
     @staticmethod
-    def _core_pitch(pitches: list[float]) -> float:
+    def core_pitch(pitches: list[float]) -> float:
         """Compute median pitch over the stable interior of a segment, trimming edge transitions."""
         n = len(pitches)
         if n >= 6:
@@ -251,8 +219,8 @@ class TranscribeAudio:
             is_last = idx_s == len(group) - 1
             if merged:
                 prev = merged[-1]
-                prev_pitch = round(TranscribeAudio._core_pitch(prev.pitches))
-                curr_pitch = round(TranscribeAudio._core_pitch(seg.pitches))
+                prev_pitch = round(NoteBuilder.core_pitch(prev.pitches))
+                curr_pitch = round(NoteBuilder.core_pitch(seg.pitches))
                 prev_dur = prev.end_seconds - prev.start_seconds
                 curr_dur = seg.end_seconds - seg.start_seconds
                 if preserve_repeats:
@@ -260,7 +228,7 @@ class TranscribeAudio:
                     is_pre_transition = (
                         nxt is not None
                         and not nxt.onset
-                        and round(TranscribeAudio._core_pitch(nxt.pitches)) != curr_pitch
+                        and round(NoteBuilder.core_pitch(nxt.pitches)) != curr_pitch
                         and curr_dur <= 0.125
                         and prev_dur >= 0.20
                     )
@@ -343,9 +311,9 @@ class TranscribeAudio:
         i = 1
         while i < len(merged) - 1:
             prev_s, mid_s, next_s = merged[i - 1], merged[i], merged[i + 1]
-            p_prev = round(TranscribeAudio._core_pitch(prev_s.pitches))
-            p_mid = round(TranscribeAudio._core_pitch(mid_s.pitches))
-            p_next = round(TranscribeAudio._core_pitch(next_s.pitches))
+            p_prev = round(NoteBuilder.core_pitch(prev_s.pitches))
+            p_mid = round(NoteBuilder.core_pitch(mid_s.pitches))
+            p_next = round(NoteBuilder.core_pitch(next_s.pitches))
             prev_dur = prev_s.end_seconds - prev_s.start_seconds
             mid_dur = mid_s.end_seconds - mid_s.start_seconds
             next_dur = next_s.end_seconds - next_s.start_seconds
@@ -384,8 +352,8 @@ class TranscribeAudio:
             if (
                 consolidated
                 and not seg.onset
-                and round(TranscribeAudio._core_pitch(consolidated[-1].pitches))
-                == round(TranscribeAudio._core_pitch(seg.pitches))
+                and round(NoteBuilder.core_pitch(consolidated[-1].pitches))
+                == round(NoteBuilder.core_pitch(seg.pitches))
             ):
                 consolidated[-1].end_seconds = seg.end_seconds
                 consolidated[-1].pitches.extend(seg.pitches)
@@ -403,7 +371,7 @@ class TranscribeAudio:
             start_tick = round(round(start_tick / grid) * grid)
             end_tick = round(round(end_tick / grid) * grid)
         return MidiNote(
-            pitch=max(0, min(127, round(TranscribeAudio._core_pitch(segment.pitches)))),
+            pitch=max(0, min(127, round(NoteBuilder.core_pitch(segment.pitches)))),
             start_tick=max(0, start_tick),
             duration_tick=max(1, end_tick - start_tick),
             velocity=options.velocity,

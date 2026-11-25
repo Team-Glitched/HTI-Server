@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from app.convert.domain.models import AudioBuffer, TranscriptionOptions
-from app.convert.infrastructure.basic_pitch import BasicPitchTranscriber, BasicPitchUnavailable
+from app.pipeline.types import AudioBuffer, TranscriptionOptions
+from app.tool.basic_pitch import BasicPitchTranscriber, BasicPitchUnavailable
 
 # Speaks the worker protocol. Exits instead of answering once while FAKE_CRASH_ONCE exists,
 # and answers with an error for files named like a rejection.

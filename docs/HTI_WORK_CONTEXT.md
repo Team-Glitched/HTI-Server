@@ -13,12 +13,13 @@
 
 - `app/main.py` · 진입점: 환경변수 설정, 모델 로딩, 라우터 등록
 - `app/load_env.py` · 환경변수(`HTI_*`) 읽기와 검증
-- `app/model_manager.py` · 기본 엔진과 체크포인트 로딩, 모델 관리
+- `app/model_manager.py` · tool 로딩과 파이프라인 조립, 모델 관리
 - `app/router.py` · HTTP 요청 검증, 변환 실행과 결과 저장
-- `app/convert/infrastructure/ffmpeg_audio_decoder.py` · 오디오 디코딩
-- `app/convert/infrastructure/neural_pitch_extractor.py` · v4 모델 추론과 보정 적용
+- `app/pipeline/pipeline.py` · 디코딩 → 잡음 제거 → 모델 선택 → 처리 → 결과
+- `app/tool/decoder.py` · 오디오 디코딩
+- `app/tool/hti_vocal.py` · v4 모델 추론과 보정 적용, 허밍 분기(`HtiVocal`)
 - `app/models/hti_vocal/` · 모델 구조, 특징 추출, 발성·음높이 후처리(학습 저장소와 공유)
-- `app/convert/application/transcribe.py` · 프레임을 노트로 묶고 MIDI tick으로 변환
+- `app/tool/notes.py` · 프레임을 노트로 묶고 MIDI tick으로 변환
 - `tests/` · 테스트. `python -m unittest discover -s tests -v`로 실행한다.
 
 ## 유지할 계약

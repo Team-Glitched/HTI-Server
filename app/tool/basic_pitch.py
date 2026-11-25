@@ -16,7 +16,7 @@ import time
 import numpy as np
 from scipy.io import wavfile
 
-from app.convert.domain.models import AudioBuffer, MidiNote, TranscriptionOptions, TranscriptionResult
+from app.pipeline.types import AudioBuffer, MidiNote, TranscriptionOptions, TranscriptionResult
 import app.models.basic_pitch as basic_pitch_package
 
 

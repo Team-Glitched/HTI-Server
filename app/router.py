@@ -9,11 +9,10 @@ from fastapi import APIRouter, File, Form, HTTPException, Path, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from app.convert.application.signal_routing import route_audio, RoutingDecision
-from app.convert.domain.models import TranscriptionOptions
-from app.convert.infrastructure.basic_pitch import BasicPitchUnavailable
-from app.convert.infrastructure.ffmpeg_audio_decoder import AudioDecodeError
 from app.model_manager import ModelManager
+from app.pipeline.types import TranscriptionOptions
+from app.tool.basic_pitch import BasicPitchUnavailable
+from app.tool.decoder import AudioDecodeError
 
 LOGGER = logging.getLogger(__name__)
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -22,9 +21,8 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 def create_router(models: ModelManager) -> APIRouter:
     """Routes served with ``models``; conversions beyond ``models.concurrency`` wait their turn."""
     router = APIRouter()
-    transcriber, store, analysis_decoder = models.transcriber, models.store, models.decoder
-    basic_pitch, engine_name, runtime = models.basic_pitch, models.engine_name, models.runtime
-    vocal_version = models.vocal_version
+    pipeline, store, runtime = models.pipeline, models.store, models.runtime
+    engine_name, vocal_version = models.engine_name, models.vocal_version
     inference_semaphore = asyncio.Semaphore(max(1, models.concurrency))
 
     @router.get("/", include_in_schema=False)
@@ -69,21 +67,9 @@ def create_router(models: ModelManager) -> APIRouter:
                 enhance=enhance,
             )
             async with inference_semaphore:
-                def convert():
-                    if soundKind == "HUMMING":
-                        decision = RoutingDecision("HTI", "USER_SELECTED", "단선율 변환을 선택했습니다.", {})
-                        return transcriber.execute(content, audio.filename, options), decision
-                    if analysis_decoder is None:
-                        raise BasicPitchUnavailable("자동 분석 환경이 설정되지 않았습니다.")
-                    buffer = analysis_decoder.decode(content, audio.filename)
-                    decision = route_audio(buffer) if soundKind == "AUTO" else RoutingDecision(
-                        "BASIC_PITCH", "USER_SELECTED", "악기용 변환을 선택했습니다.", {})
-                    if decision.engine == "HTI":
-                        return transcriber.from_audio(buffer, options), decision
-                    if basic_pitch is None:
-                        raise BasicPitchUnavailable("악기 변환 환경이 설정되지 않았습니다.")
-                    return basic_pitch.execute(buffer, options), decision
-                result, decision = await run_in_threadpool(convert)
+                result, decision = await run_in_threadpool(
+                    pipeline.convert, content, audio.filename, options, soundKind
+                )
         except BasicPitchUnavailable as exception:
             LOGGER.warning("Instrument conversion unavailable", exc_info=True)
             raise HTTPException(status_code=503, detail=str(exception)) from exception
@@ -116,18 +102,15 @@ def create_router(models: ModelManager) -> APIRouter:
         await audio.close()
         if not content or len(content) > MAX_UPLOAD_BYTES:
             raise HTTPException(422 if not content else 413, "오디오 파일은 25MB 이하여야 합니다.")
-        if analysis_decoder is None or (soundKind == "INSTRUMENT" and basic_pitch is None):
+        if soundKind == "INSTRUMENT" and pipeline.basic_pitch is None:
             raise HTTPException(503, "오디오 분석 환경이 설정되지 않았습니다.")
 
         def analyze() -> dict:
             options = TranscriptionOptions(bpm=bpm, ppq=ppq)
-            buffer = analysis_decoder.decode_region(content, audio.filename, offsetMs, durationMs)
-            if soundKind == "HUMMING":
-                result = transcriber.from_audio(buffer, options)
-                engine = vocal_version or result.engine
-            else:
-                result = basic_pitch.execute(buffer, options)
-                engine = result.engine
+            result, _ = pipeline.convert_region(
+                content, audio.filename, offsetMs, durationMs, options, soundKind
+            )
+            engine = (vocal_version or result.engine) if soundKind == "HUMMING" else result.engine
             return {"engineVersion": engine, **result.as_dict()}
 
         try:

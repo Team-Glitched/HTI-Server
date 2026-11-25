@@ -10,15 +10,18 @@ PyTorch를 사용할 수 있으면 `NeuralPitchExtractor`를 기본 사용한다
 
 ## 구현해야 하는 인터페이스
 
-`app/convert/application/ports.py`의 `PitchExtractor`를 구현한다.
+`app/pipeline/types.py`의 `PitchExtractor`를 구현한다.
 
 ```python
 class CustomPitchExtractor:
     name = "hti-neural-v1"
 
-    def extract(self, audio: AudioBuffer) -> PitchTrack:
+    def extract(self, audio: AudioBuffer, *, min_note_seconds: float = 0.08) -> PitchTrack:
         ...
 ```
+
+추출기는 잡음이 제거된 오디오를 받는다(잡음 제거는 파이프라인의 앞 단계). `HtiVocal(추출기, NoteBuilder())`로
+감싸 파이프라인의 허밍 분기로 쓴다.
 
 각 `PitchFrame`에는 다음 정보가 필요하다.
 
@@ -28,7 +31,7 @@ class CustomPitchExtractor:
 - `rms`: 해당 프레임의 음량
 - `onset`: 같은 음 재발음을 포함한 note onset 여부
 
-구현은 `app/convert/infrastructure/neural_pitch_extractor.py`에 있으며 모델 경로는
+구현은 `app/tool/hti_vocal.py`에 있으며 모델 경로는
 `HTI_MODEL_PATH`로 바꿀 수 있다. 모델은 MIDI pitch, 발성 확률, onset을 공동 예측한다.
 
 ## 권장 모델 출력
