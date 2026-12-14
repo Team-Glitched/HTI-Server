@@ -1,0 +1,43 @@
+# HTI on the Narackrock Docker host (Proxmox CT 102), copied to /opt/narackrock/hti/compose.yaml by Jenkins.
+# deploy/deploy.sh sets IMAGE_TAG. Not published on the host: the API reaches it as http://hti:8000 on the
+# shared network "narackrock". The GPU (GT 1030) comes from the host NVIDIA driver through CDI.
+name: narackrock-hti
+
+services:
+  hti:
+    image: narackrock-hti:${IMAGE_TAG:?set IMAGE_TAG}
+    restart: unless-stopped
+    devices:
+      - nvidia.com/gpu=all
+    environment:
+      TZ: Asia/Seoul
+      HTI_ALLOW_YIN_FALLBACK: "false"
+      HTI_DEVICE: cuda
+      OMP_NUM_THREADS: "2"
+    user: "10001:10001"
+    mem_limit: 3g
+    read_only: true
+    tmpfs:
+      - /tmp:uid=10001,gid=10001,mode=1777
+      - /service/data/transcriptions:uid=10001,gid=10001,mode=0750
+    networks:
+      narackrock:
+        aliases:
+          - hti
+    # The slim image has Python but no curl.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 300s
+      start_interval: 5s
+
+networks:
+  narackrock:
+    name: narackrock
+    external: true
