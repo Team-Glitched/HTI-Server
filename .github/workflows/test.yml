@@ -1,7 +1,6 @@
 name: Test
 
-# Pull requests and main run the tests. Jenkins (parafara) builds the image on the Narackrock Docker
-# host and deploys main; see Jenkinsfile and deploy/.
+# GitHub Actions runs tests. Jenkins builds the image on its agent and deploys main to CT 102.
 on:
   push:
     branches: [main]

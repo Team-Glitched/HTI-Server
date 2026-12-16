@@ -1,7 +1,5 @@
-// Jenkins (parafara) multibranch pipeline; Terraform only discovers main. The image is built on the Narackrock
-// Docker host itself (Proxmox CT 102, DOCKER_HOST over SSH) and stays in its local image store as
-// narackrock-hti:<commit>, so no registry is used. deploy/deploy.sh then moves the Compose project
-// narackrock-hti (deploy/compose.yaml) to that tag after its health check passes, or rolls back.
+// Jenkins builds the image on its Docker agent and streams it to CT 102 over SSH.
+// deploy/deploy.sh updates the Compose project after its health check passes, or rolls back.
 // Credentials: agent-ssh (SSH key for root on CT 102).
 pipeline {
   agent { label 'docker' }
@@ -39,7 +37,9 @@ pipeline {
             SSH_ASKPASS="$askpass" SSH_ASKPASS_REQUIRE=force DISPLAY=none ssh-add "$SSH_KEY" < /dev/null
             remote() { ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "root@$DEPLOY_HOST" "$@"; }
 
-            DOCKER_HOST="ssh://root@$DEPLOY_HOST" docker build --pull --tag "$IMAGE" .
+            docker build --pull --tag "$IMAGE" .
+            docker save "$IMAGE" | gzip -1 | remote 'gzip -d | docker load'
+            docker image rm "$IMAGE" > /dev/null
 
             dir="/opt/narackrock/$SERVICE"
             remote "install -d -m 0700 '$dir'"
