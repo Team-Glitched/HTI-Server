@@ -34,7 +34,8 @@ if [ -f "$config" ]; then
         green) slot=blue ;;
         *) echo "Invalid active slot: $active" >&2; exit 1 ;;
     esac
-    if docker top "$proxy" -eo args | grep -q 'worker process is shutting down'; then
+    workers=$(docker top "$proxy" -eo pid,args)
+    if printf '%s\n' "$workers" | grep -q 'worker process is shutting down'; then
         echo 'The previous slot still has open connections. Retry after they drain.' >&2
         exit 1
     fi
@@ -156,7 +157,7 @@ fi
 
 if [ -n "$active" ]; then
     for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
-        workers=$(docker top "$proxy" -eo args) || break
+        workers=$(docker top "$proxy" -eo pid,args) || break
         if ! printf '%s\n' "$workers" | grep -q 'worker process is shutting down'; then
             docker stop "$app-$active" >/dev/null
             break
