@@ -77,6 +77,7 @@ http {
     proxy_temp_path /tmp/proxy_temp;
     fastcgi_temp_path /tmp/fastcgi_temp;
     uwsgi_temp_path /tmp/uwsgi_temp;
+    scgi_temp_path /tmp/scgi_temp;
     map \$http_upgrade \$connection_upgrade {
         default upgrade;
         '' close;
