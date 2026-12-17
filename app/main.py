@@ -39,4 +39,5 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+# The API routes share the model manager initialized above.
 app.include_router(create_router(models))
