@@ -1,5 +1,5 @@
 services:
-  hti:
+  inference:
     image: narackrock-hti:${IMAGE_TAG:?set IMAGE_TAG}
     container_name: narackrock-hti-${RELEASE_SLOT:?set RELEASE_SLOT}
     stop_grace_period: 300s
